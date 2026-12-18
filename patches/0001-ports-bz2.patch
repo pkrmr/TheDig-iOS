@@ -1,0 +1,11 @@
+--- a/ports.mk	2019-10-04 18:41:31.000000000 -0300
++++ b/ports.mk	2026-12-18 10:54:21.367955400 -0300
+@@ -327,7 +327,7 @@
+ endif
+ 
+ ifdef USE_FREETYPE2
+-OSX_STATIC_LIBS += $(STATICLIBPATH)/lib/libfreetype.a $(STATICLIBPATH)/lib/libbz2.a
++OSX_STATIC_LIBS += $(STATICLIBPATH)/lib/libfreetype.a -lbz2
+ endif
+ 
+ ifdef USE_ICONV

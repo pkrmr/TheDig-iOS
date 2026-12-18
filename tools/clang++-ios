@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Clang++ para The Dig / ScummVM 2.1.0 backend ios7 (armv7, iOS 8.4.1).
+# SDK iPhoneOS9.3 + headers libstdc++ do SDK (fallback: libc++ 18.1.8 se preciso).
+set -euo pipefail
+SDK="$HOME/Projetos/Balatro-iOS/native/toolchain/theos-sdks/iPhoneOS9.3.sdk"
+TOOLBIN="$HOME/Projetos/TheDig-iOS/tools/toolbin"
+exec /usr/bin/clang++ \
+  -target armv7-apple-ios7.1 \
+  -miphoneos-version-min=7.1 \
+  -arch armv7 \
+  -isysroot "$SDK" \
+  -F"$SDK/System/Library/Frameworks" \
+  -stdlib=libstdc++ \
+  -I"$SDK/usr/include/c++/4.2.1" \
+  -B"$TOOLBIN" \
+  -Wl,-undefined,dynamic_lookup \
+  "$@"

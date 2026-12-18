@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Clang (C/asm) para The Dig / ScummVM 2.1.0 backend ios7.
+set -euo pipefail
+SDK="$HOME/Projetos/Balatro-iOS/native/toolchain/theos-sdks/iPhoneOS9.3.sdk"
+TOOLBIN="$HOME/Projetos/TheDig-iOS/tools/toolbin"
+exec /usr/bin/clang \
+  -target armv7-apple-ios7.1 \
+  -miphoneos-version-min=7.1 \
+  -arch armv7 \
+  -isysroot "$SDK" \
+  -F"$SDK/System/Library/Frameworks" \
+  -B"$TOOLBIN" \
+  -Wl,-undefined,dynamic_lookup \
+  "$@"

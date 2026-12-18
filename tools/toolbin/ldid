@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# shim: assinatura feita no iPad (ldid -S), não no host.
+exit 0

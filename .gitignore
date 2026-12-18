@@ -1,0 +1,22 @@
+# Fonte upstream extraída (obtida do tarball oficial + patches/)
+/src/scummvm-2.1.0/
+/src/*.tar.gz
+
+# Libs pré-compiladas do scummvm-ios7-libs-v2.zip
+/libs/
+
+# Saída de build
+/build/
+/out/ScummVM.app/
+/out/*.dSYM/
+/out/*.ipa
+/out/*.deb
+
+# Dados proprietários do jogo (ISO extraída) — nunca versionar
+/gamedata/
+
+# Temporários
+*.o
+*.d
+*.log
+.DS_Store

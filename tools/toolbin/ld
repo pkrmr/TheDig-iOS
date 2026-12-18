@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Wrapper de link para o cctools ld64 com libtapi (toolchain validado no Balatro).
+export LD_LIBRARY_PATH="$HOME/Projetos/Balatro-iOS/native/toolchain/tapibuild/lib:${LD_LIBRARY_PATH:-}"
+exec "$HOME/Projetos/Balatro-iOS/native/toolchain/cctools-port/build-cctools/ld64/src/ld/ld" "$@"

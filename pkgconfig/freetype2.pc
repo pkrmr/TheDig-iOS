@@ -1,0 +1,11 @@
+prefix=/home/prclskrmr/Projetos/TheDig-iOS/libs
+exec_prefix=${prefix}
+libdir=${prefix}/lib
+includedir=${prefix}/include
+
+Name: freetype2
+Description: FreeType 2 (prebuilt ScummVM ios7 libs)
+Version: 2.6.5
+Libs: -L${libdir} -lfreetype
+Libs.private:
+Cflags: -I${includedir}
