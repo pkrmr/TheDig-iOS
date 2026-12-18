@@ -2,3 +2,6 @@
 gameid=dig
 description=The Dig (PT-BR)
 path=/var/mobile/Library/ScummVM/Games/TheDig/DIG
+guioptions=sndNoMIDI lang_Portuguese (Brazil)
+subtitles=true
+speech_mute=false

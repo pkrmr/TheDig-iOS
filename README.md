@@ -29,6 +29,60 @@ engine **SCUMM** e o subengine **v7/v8** habilitados.
       para eles. O jogo **The Dig (PT-BR)** abre e roda.
       Detalhes: o `ldid` exige a sintaxe sem espaço (`ldid -Sarquivo.plist binário`).
 
+### v0.2.0 — launcher próprio + gráficos melhorados
+
+- [x] **Launcher dedicado do The Dig** (`gui/thedig-launcher.cpp`), no lugar do
+      launcher genérico do ScummVM: **Iniciar Jogo**, **Carregar / Gerenciar Saves...**,
+      **Legendas** (ON/OFF), **Opções gráficas** (Gráficos originais / Gráficos melhorados)
+      e **Sair**. Layout `TheDigLauncher` adicionado aos três temas (`scummremastered`,
+      `scummmodern`, `scummclassic`, high+low res) e zips de tema regenerados.
+- [x] **Novo modo gráfico `sharp_bilinear`** no backend `ios7`: shader GLES2 que
+      comprime o filtro bilinear para a grade de texels de origem (imagens nítidas
+      em escala ~6,4x sem serrilhado forte), sem scaler de CPU.
+- [x] `kFeatureAspectRatioCorrection` habilitado no backend `ios7` (4:3 real para
+      320x200 → tela cheia em 2048x1536 no iPad 4).
+- [x] `tools/build-ios.sh` agora extrai o tarball pristino (com verificação sha256),
+      aplica `patches/*.patch` uma única vez e regenera os zips de tema.
+- [x] Patch incremental `patches/0002-thedig-launcher-graphics.patch` (todas as
+      alterações da fonte vs. tarball pristine + 0001).
+
+## Launcher do The Dig e opções gráficas (v0.2.0)
+
+O app é dedicado ao The Dig: ao abrir, mostra o launcher próprio
+(`GUI::TheDigLauncherDialog`, layout `TheDigLauncher` do tema) em vez da lista
+genérica de jogos do ScummVM.
+
+- **Iniciar Jogo** — garante o target `[thedig]` no `Preferences`
+  (`gameid=dig`, `path=/var/mobile/Library/ScummVM/Games/TheDig/DIG`,
+  `guioptions=sndNoMIDI lang_Portuguese (Brazil)`), aplica as opções e inicia.
+  Se `DIG.EXE`/`LANGUAGE.BND` não forem encontrados, o botão fica desabilitado
+  e um aviso aparece.
+- **Carregar / Gerenciar Saves...** — grade de saves do The Dig
+  (`/var/mobile/Library/ScummVM/Savegames`), com carregamento e exclusão.
+- **Legendas** — grava `subtitles`/`speech_mute` no domínio `[thedig]`.
+  (`speech_mute` fica sempre `false`: a engine força legendas quando há "somente voz".)
+- **Opções gráficas** (gravadas no domínio global `[scummvm]`):
+  - **Gráficos originais** — `gfx_mode=none`, `filtering=false`, `aspect_ratio=false`
+    (pixels 1:1, como no CD-ROM, com barras).
+  - **Gráficos melhorados** — `gfx_mode=sharp_bilinear`, `filtering=true`,
+    `aspect_ratio=true` (4:3 ocupando a tela do iPad + shader sharp-bilinear na GPU).
+  Ao trocar, chaves conflitantes (`gfx_mode`, `filtering`, `aspect_ratio`,
+  `stretch_mode`, `fullscreen`) são removidas do domínio `[thedig]` para que os
+  valores globais tenham efeito.
+- **Sair** — encerra o app.
+
+Gestos do backend `ios7` continuam valendo no jogo (dois dedos para baixo = menu,
+dois dedos para cima = arrastar, etc.). O menu global tem "Return to Launcher",
+que volta para este launcher reaplicando as opções gráficas.
+
+Detalhes técnicos do shader (`backends/platform/ios7/ios7_video.mm`): o fragment
+shader ganha os uniforms `Enhanced` (0/1), `TextureSize` (dimensões POT reais da
+textura de tela) e `SharpScale` (razão entre o retângulo desenhado e a resolução
+do jogo, ex. 2048/320=6,4 e 1536/200=7,68). Com `Enhanced=1`, a coordenada é
+"encolhida" para a grade de texels (`f = clamp((fract(p)-0.5)*SharpScale+0.5, 0, 1)`),
+comprimindo o blend bilinear para ~1 pixel de saída. Overlay (GUI) e cursor do
+mouse sempre usam `Enhanced=0`.
+
 ## Dependências
 
 Do zip `scummvm-ios7-libs-v2.zip` (estáticas armv7/armv7s em `libs/lib`, headers em `libs/include`):
@@ -49,6 +103,19 @@ não entram no link.
 ```bash
 ./tools/build-ios.sh
 ```
+
+O script é reprodutível a partir do zero:
+
+1. Se `src/scummvm-2.1.0/` não existir, extrai `src/scummvm-2.1.0.tar.gz`
+   (sha256 `e5bd10b19d048fbaee17c58fef261528b1a910039583d3705c5ac7ef3164c1f8` —
+   fonte oficial, não versionada no git).
+2. Aplica os patches de `patches/` uma única vez (já aplicados são ignorados;
+   conflitar = erro): `0001-ports-bz2.patch` (libbz2 do SDK) e
+   `0002-thedig-launcher-graphics.patch` (launcher + gráficos + layouts).
+3. Regenera os zips de tema (`gui/themes/scummtheme.py make ...`) com os layouts
+   do launcher The Dig.
+4. `configure` (somente na primeira vez; estado em `build/`) + `make iphone` +
+   `make ios7bundle` → `out/ScummVM.app`.
 
 Detalhes do toolchain:
 - `tools/clang++-ios` / `tools/clang-ios`: `/usr/bin/clang++` com
@@ -80,9 +147,11 @@ O script:
 5. Envia `gamedata/DIG/` para `/var/mobile/Library/ScummVM/Games/TheDig/DIG/` (sshd + tar).
 6. Roda `uicache`.
 
-Depois é só tocar no ícone **ScummVM** no iPad; o jogo **The Dig (PT-BR)** já deve
-aparecer na lista do launcher (o `Preferences` já tem o target `thedig`; se não aparecer,
-use “Add Game” e escolha `/var/mobile/Library/ScummVM/Games/TheDig/DIG`).
+Depois é só tocar no ícone **ScummVM** no iPad: abre o launcher dedicado do
+**The Dig** (v0.2.0) com **Iniciar Jogo**, **Carregar / Gerenciar Saves...**,
+**Legendas** e **Opções gráficas**. O target `thedig` e os dados são criados/validados
+pelo próprio launcher; os arquivos do jogo devem estar em
+`/var/mobile/Library/ScummVM/Games/TheDig/DIG/` (o `Preferences` inicial já aponta para lá).
 
 Caminhos no iPad (build não-sandboxed, `IPHONE_SANDBOXED` não definido):
 - App: `/var/mobile/Applications/ScummVM.app`, symlink `/Applications/ScummVM.app`

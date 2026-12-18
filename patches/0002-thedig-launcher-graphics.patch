@@ -1,0 +1,938 @@
+--- a/backends/platform/ios7/ios7_common.h	2019-10-04 18:41:29.000000000 -0300
++++ b/backends/platform/ios7/ios7_common.h	2026-12-18 12:15:59.737509273 -0300
+@@ -65,6 +65,10 @@
+ enum GraphicsModes {
+ 	kGraphicsModeNone = 1,
+ 
++	// Enhanced graphics mode: sharp-bilinear scaling via a GPU shader
++	// (no CPU scaler). Selected by the dedicated The Dig launcher.
++	kGraphicsModeSharpBilinear,
++
+ 	kGraphicsMode2xSaI,
+ 	kGraphicsModeSuper2xSaI,
+ 	kGraphicsModeSuperEagle,
+--- a/backends/platform/ios7/ios7_osys_main.cpp	2019-10-04 18:41:29.000000000 -0300
++++ b/backends/platform/ios7/ios7_osys_main.cpp	2026-12-18 12:16:15.811531784 -0300
+@@ -53,6 +53,7 @@
+ 
+ const OSystem::GraphicsMode OSystem_iOS7::s_supportedGraphicsModes[] = {
+ 	{ "none", "Normal", kGraphicsModeNone },
++	{ "sharp_bilinear", "Sharp Bilinear (GPU)", kGraphicsModeSharpBilinear },
+ 
+ #ifdef ENABLE_IOS7_SCALERS
+ #ifdef USE_SCALERS
+@@ -171,6 +172,7 @@
+ 	switch (f) {
+ 	case kFeatureCursorPalette:
+ 	case kFeatureFilteringMode:
++	case kFeatureAspectRatioCorrection:
+ 	case kFeatureVirtualKeyboard:
+ 	case kFeatureClipboardSupport:
+ 	case kFeatureOpenUrl:
+--- a/backends/platform/ios7/ios7_osys_video.mm	2019-10-04 18:41:29.000000000 -0300
++++ b/backends/platform/ios7/ios7_osys_video.mm	2026-12-18 12:16:46.112578276 -0300
+@@ -92,6 +92,7 @@
+ bool OSystem_iOS7::setGraphicsMode(int mode) {
+ 	switch (mode) {
+ 	case kGraphicsModeNone:
++	case kGraphicsModeSharpBilinear:
+ 	case kGraphicsMode2xSaI:
+ 	case kGraphicsModeSuper2xSaI:
+ 	case kGraphicsModeSuperEagle:
+--- a/backends/platform/ios7/ios7_video.h	2019-10-04 18:41:29.000000000 -0300
++++ b/backends/platform/ios7/ios7_video.h	2026-12-18 12:32:45.289610056 -0300
+@@ -66,6 +66,11 @@
+ 	GLuint _textureSlot;
+ 	GLuint _shakeSlot;
+ 
++	// Uniforms for the enhanced sharp-bilinear graphics shader
++	GLuint _enhancedSlot;
++	GLuint _textureSizeSlot;
++	GLuint _sharpScaleSlot;
++
+ 	GLuint _positionSlot;
+ 	GLuint _textureCoordSlot;
+ 
+--- a/backends/platform/ios7/ios7_video.mm	2019-10-04 18:41:29.000000000 -0300
++++ b/backends/platform/ios7/ios7_video.mm	2026-12-18 12:35:59.834402112 -0300
+@@ -271,8 +271,8 @@
+ 			"attribute vec2 Position;"
+ 			"attribute vec2 TexCoord;"
+ 			""
+-			"varying vec4 DestColor;"
+-			"varying vec2 o_TexCoord;"
++			"varying highp vec4 DestColor;"
++			"varying highp vec2 o_TexCoord;"
+ 			""
+ 			"void main(void) {"
+ 			"	DestColor = vec4(Position.x, Position.y, 0, 1);"
+@@ -280,14 +280,39 @@
+ 			"	gl_Position = vec4((Position.x / ScreenSize.x) * 2.0 - 1.0, (1.0 - (Position.y + Shake) / ScreenSize.y) * 2.0 - 1.0, 0, 1);"
+ 			"}";
+ 
++	// The enhanced (sharp-bilinear) mode snaps the bilinear filtering to the
++	// source texel grid: instead of blending across a whole source pixel (which
++	// looks blurry at ~6x scales), the blend is compressed to a single output
++	// pixel, keeping the picture sharp while still avoiding aliasing.
++	// TextureSize is the real (POT) size of the screen texture and SharpScale
++	// the ratio between the on-screen rect and the game resolution.
+ 	const char *fragmentPrg =
++			"#ifdef GL_FRAGMENT_PRECISION_HIGH"
++			"precision highp float;"
++			"#define VarPrecision highp"
++			"#else"
++			"precision mediump float;"
++			"#define VarPrecision mediump"
++			"#endif"
++			""
+ 			"uniform sampler2D Texture;"
++			"uniform float Enhanced;"
++			"uniform vec2 TextureSize;"
++			"uniform vec2 SharpScale;"
+ 			""
+-			"varying lowp vec4 DestColor;"
+-			"varying lowp vec2 o_TexCoord;"
++			"VarPrecision vec4 DestColor;"
++			"VarPrecision vec2 o_TexCoord;"
+ 			""
+ 			"void main(void) {"
+-			"	gl_FragColor = texture2D(Texture, o_TexCoord);"
++			"	if (Enhanced > 0.5) {"
++			"		vec2 p = o_TexCoord * TextureSize;"
++			"		vec2 base = floor(p);"
++			"		vec2 frac = clamp((fract(p) - 0.5) * SharpScale + 0.5, 0.0, 1.0);"
++			"		vec2 uv = (base + frac) / TextureSize;"
++			"		gl_FragColor = texture2D(Texture, uv);"
++			"	} else {"
++			"		gl_FragColor = texture2D(Texture, o_TexCoord);"
++			"	}"
+ 			"}";
+ 
+ 	_vertexShader = [self compileShader:vertexPrg withType:GL_VERTEX_SHADER];
+@@ -311,6 +336,10 @@
+ 	_textureSlot = (GLuint) glGetUniformLocation(programHandle, "Texture");
+ 	_shakeSlot = (GLuint) glGetUniformLocation(programHandle, "Shake");
+ 
++	_enhancedSlot = (GLuint) glGetUniformLocation(programHandle, "Enhanced");
++	_textureSizeSlot = (GLuint) glGetUniformLocation(programHandle, "TextureSize");
++	_sharpScaleSlot = (GLuint) glGetUniformLocation(programHandle, "SharpScale");
++
+ 	_positionSlot = (GLuint) glGetAttribLocation(programHandle, "Position");
+ 	_textureCoordSlot = (GLuint) glGetAttribLocation(programHandle, "TexCoord");
+ 
+@@ -668,6 +697,18 @@
+ 
+ 	[self setFilterModeForTexture:_screenTexture];
+ 
++	// Enhanced (sharp-bilinear) mode: enable the shader and pass the real
++	// (POT) texture dimensions plus the on-screen scale factors, so the
++	// fragment shader can snap the bilinear blend to the source texel grid.
++	const BOOL enhanced = (_videoContext.graphicsMode == kGraphicsModeSharpBilinear);
++	glUniform1f(_enhancedSlot, enhanced ? 1.0f : 0.0f);
++	if (enhanced && _videoContext.screenWidth > 0 && _videoContext.screenHeight > 0) {
++		glUniform2f(_textureSizeSlot, (GLfloat) _videoContext.screenTexture.w, (GLfloat) _videoContext.screenTexture.h);
++		glUniform2f(_sharpScaleSlot,
++		            CGRectGetWidth(_gameScreenRect) / (GLfloat) _videoContext.screenWidth,
++		            CGRectGetHeight(_gameScreenRect) / (GLfloat) _videoContext.screenHeight);
++	}
++
+ 	// Unfortunately we have to update the whole texture every frame, since glTexSubImage2D is actually slower in all cases
+ 	// due to the iPhone internals having to convert the whole texture back from its internal format when used.
+ 	// In the future we could use several tiled textures instead.
+@@ -716,6 +757,9 @@
+ 
+ 	[self setFilterModeForTexture:_overlayTexture];
+ 
++	// The overlay (GUI) is never enhanced: it is drawn at its native size.
++	glUniform1f(_enhancedSlot, 0.0f);
++
+ 	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, _videoContext.overlayTexture.w, _videoContext.overlayTexture.h, 0, GL_RGBA, GL_UNSIGNED_SHORT_5_5_5_1, _videoContext.overlayTexture.getPixels()); printOpenGLError();
+ 	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4); printOpenGLError();
+ }
+@@ -725,7 +769,13 @@
+ 	glVertexAttribPointer(_positionSlot, 2, GL_FLOAT, GL_FALSE, sizeof(GLVertex), 0);
+ 	glVertexAttribPointer(_textureCoordSlot, 2, GL_FLOAT, GL_FALSE, sizeof(GLVertex), (GLvoid *) (sizeof(GLfloat) * 2));
+ 
+-	glBindTexture(GL_TEXTURE_2D, _mouseCursorTexture); printOpenGLError();
++	// Use the same helper as the other surfaces so the cursor texture also
++	// gets the correct filter mode (and stays bound to the active texture
++	// unit used by the shader).
++	[self setFilterModeForTexture:_mouseCursorTexture];
++
++	// The mouse cursor is never enhanced.
++	glUniform1f(_enhancedSlot, 0.0f);
+ 
+ 	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4); printOpenGLError();
+ }
+Os arquivos binários base/scummvm-2.1.0/backends/platform/psp/kbd.zip e new/scummvm-2.1.0/backends/platform/psp/kbd.zip são diferentes
+Os arquivos binários base/scummvm-2.1.0/backends/vkeybd/packs/vkeybd_default.zip e new/scummvm-2.1.0/backends/vkeybd/packs/vkeybd_default.zip são diferentes
+Os arquivos binários base/scummvm-2.1.0/backends/vkeybd/packs/vkeybd_small.zip e new/scummvm-2.1.0/backends/vkeybd/packs/vkeybd_small.zip são diferentes
+--- a/base/main.cpp	2019-10-04 18:41:29.000000000 -0300
++++ b/base/main.cpp	2026-12-18 12:15:50.792497415 -0300
+@@ -85,6 +85,7 @@
+ #else
+ #include "gui/launcher.h"
+ #endif
++#include "gui/thedig-launcher.h"
+ 
+ #ifdef USE_UPDATES
+ #include "gui/updates-dialog.h"
+@@ -102,7 +103,9 @@
+ #elif defined(__DC__)
+ 	DCLauncherDialog dlg;
+ #else
+-	GUI::LauncherDialog dlg;
++	// App dedicado ao The Dig: usa o launcher pr\363prio, sem a lista
++	// gen\351rica de jogos do ScummVM.
++	GUI::TheDigLauncherDialog dlg;
+ #endif
+ 	return (dlg.runModal() != -1);
+ }
+@@ -529,8 +532,12 @@
+ #endif
+ 
+ 	// Unless a game was specified, show the launcher dialog
+-	if (0 == ConfMan.getActiveDomain())
++	if (0 == ConfMan.getActiveDomain()) {
+ 		launcherDialog();
++		// Reaplica as op\347\365es gr\341ficas que o launcher pode ter alterado
++		// antes de o jogo ser iniciado no loop abaixo.
++		setupGraphics(system);
++	}
+ 
+ 	// FIXME: We're now looping the launcher. This, of course, doesn't
+ 	// work as well as it should. In theory everything should be destroyed
+@@ -642,6 +649,9 @@
+ 		setupGraphics(system);
+ 		if (0 == ConfMan.getActiveDomain()) {
+ 			launcherDialog();
++			// Reaplica as op\347\365es gr\341ficas que o launcher pode ter
++			// alterado antes de (re)iniciar o jogo no loop.
++			setupGraphics(system);
+ 		}
+ 	}
+ #ifdef USE_CLOUD
+Os arquivos binários base/scummvm-2.1.0/dists/engine-data/wintermute.zip e new/scummvm-2.1.0/dists/engine-data/wintermute.zip são diferentes
+Os arquivos binários base/scummvm-2.1.0/dists/networking/wwwroot.zip e new/scummvm-2.1.0/dists/networking/wwwroot.zip são diferentes
+--- a/gui/module.mk	2019-10-04 18:41:31.000000000 -0300
++++ b/gui/module.mk	2026-12-18 12:14:37.892419839 -0300
+@@ -20,6 +20,7 @@
+ 	predictivedialog.o \
+ 	saveload.o \
+ 	saveload-dialog.o \
++	thedig-launcher.o \
+ 	themebrowser.o \
+ 	ThemeEngine.o \
+ 	ThemeEval.o \
+--- /dev/null
++++ b/gui/thedig-launcher.cpp	2026-12-18 12:39:00.675761783 -0300
+@@ -0,0 +1,286 @@
++/* ScummVM - Graphic Adventure Engine
++ *
++ * ScummVM is the legal property of its developers, whose names
++ * are too numerous to list here. Please refer to the COPYRIGHT
++ * file distributed with this source distribution.
++ *
++ * This program is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU General Public License
++ * as published by the Free Software Foundation; either version 2
++ * of the License, or (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this program; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301, USA.
++ *
++ */
++
++#include "common/config-manager.h"
++#include "common/fs.h"
++#include "common/system.h"
++#include "common/util.h"
++
++#include "engines/engine.h"
++
++#include "gui/gui-manager.h"
++#include "gui/message.h"
++#include "gui/saveload.h"
++#include "gui/thedig-launcher.h"
++#include "gui/widget.h"
++
++#include "graphics/cursorman.h"
++
++using Common::ConfigManager;
++
++namespace GUI {
++
++enum {
++	kStartCmd     = 'TDST',
++	kLoadCmd      = 'TDLD',
++	kSubtitlesCmd = 'TDSB',
++	kGraphicsCmd  = 'TDGF',
++	kQuitCmd      = 'TDQT'
++};
++
++// Caminho dos dados do jogo The Dig (vers\343o PT-BR) no iPad/iPhone.
++static const char *const kGameDataPath = "/var/mobile/Library/ScummVM/Games/TheDig/DIG";
++
++TheDigLauncherDialog::TheDigLauncherDialog()
++	: Dialog(0, 0, 320, 200),
++	  _startButton(nullptr), _loadButton(nullptr), _quitButton(nullptr),
++	  _subtitlesCheckbox(nullptr), _graphicsGroup(nullptr),
++	  _graphicsOriginal(nullptr), _graphicsEnhanced(nullptr),
++	  _hintText(nullptr), _loadDialog(nullptr), _initializing(true) {
++	_backgroundType = GUI::ThemeEngine::kDialogBackgroundMain;
++
++	_w = g_system->getOverlayWidth();
++	_h = g_system->getOverlayHeight();
++
++	build();
++
++	GUI::GuiManager::instance()._launched = true;
++}
++
++TheDigLauncherDialog::~TheDigLauncherDialog() {
++	delete _loadDialog;
++	delete _graphicsGroup;
++}
++
++void TheDigLauncherDialog::build() {
++	ensureTarget();
++
++	new StaticTextWidget(this, "TheDigLauncher.Title", "THE DIG", nullptr, ThemeEngine::kFontStyleBold);
++	new StaticTextWidget(this, "TheDigLauncher.Subtitle", "Aventura gr\341fica de LucasArts", nullptr, ThemeEngine::kFontStyleNormal);
++
++	_startButton = new ButtonWidget(this, "TheDigLauncher.StartButton", "Iniciar Jogo", "Inicia o The Dig", kStartCmd);
++	_loadButton = new ButtonWidget(this, "TheDigLauncher.LoadButton", "Carregar / Gerenciar Saves...", "Carrega ou apaga saves do jogo", kLoadCmd);
++
++	new StaticTextWidget(this, "TheDigLauncher.GraphicsLabel", "Op\347\365es gr\341ficas", nullptr, ThemeEngine::kFontStyleBold);
++
++	_graphicsGroup = new RadiobuttonGroup(this, kGraphicsCmd);
++	_graphicsOriginal = new RadiobuttonWidget(this, "TheDigLauncher.GraphicsOriginal", _graphicsGroup, 0,
++	                                          "Gr\341ficos originais", "Pixel perfeito, como na \353poca do CD-ROM");
++	_graphicsEnhanced = new RadiobuttonWidget(this, "TheDigLauncher.GraphicsEnhanced", _graphicsGroup, 1,
++	                                          "Gr\341ficas melhorados", "Tela cheia 4:3 com suaviza\347\343o n\343tida na GPU");
++
++	_subtitlesCheckbox = new CheckboxWidget(this, "TheDigLauncher.SubtitlesCheckbox", "Legendas",
++	                                        "Mostra as legendas em portugu\352s", kSubtitlesCmd);
++
++	_hintText = new StaticTextWidget(this, "TheDigLauncher.Hint", "", nullptr, ThemeEngine::kFontStyleNormal);
++
++	_quitButton = new ButtonWidget(this, "TheDigLauncher.QuitButton", "Sair", "Encerra o aplicativo", kQuitCmd);
++
++	// Di\341logo de carregamento/ger\352ncia de saves
++	_loadDialog = new SaveLoadChooser("Carregar jogo:", "Carregar", false);
++
++	loadSettings();
++}
++
++bool TheDigLauncherDialog::ensureTarget() {
++	// Garante que o dom\355nio de configura\347\343o do jogo exista, com os
++	// valores padr\343o do app dedicado ao The Dig.
++	ConfMan.addGameDomain("thedig");
++
++	if (!ConfMan.hasKey("gameid", "thedig"))
++		ConfMan.set("gameid", "dig", "thedig");
++	if (!ConfMan.hasKey("description", "thedig"))
++		ConfMan.set("description", "The Dig (PT-BR)", "thedig");
++	if (!ConfMan.hasKey("path", "thedig"))
++		ConfMan.set("path", kGameDataPath, "thedig");
++	if (!ConfMan.hasKey("guioptions", "thedig"))
++		ConfMan.set("guioptions", "sndNoMIDI lang_Portuguese (Brazil)", "thedig");
++
++	return true;
++}
++
++void TheDigLauncherDialog::loadSettings() {
++	_initializing = true;
++
++	// Op\347\365es gr\341ficas vivem no dom\355nio global do aplicativo
++	const bool enhanced = (ConfMan.get("gfx_mode") == "sharp_bilinear");
++	_graphicsGroup->setValue(enhanced ? 1 : 0);
++
++	_subtitlesCheckbox->setState(ConfMan.getBool("subtitles", "thedig"));
++
++	_initializing = false;
++}
++
++void TheDigLauncherDialog::applySettings(bool flush) {
++	const bool enhanced = (_graphicsGroup->getValue() == 1);
++
++	// Op\347\365es gr\341ficas globais (dom\355nio do aplicativo):
++	//  - "Gr\341ficos originais": escala 1:1 sem filtro (visual do CD-ROM)
++	//  - "Gr\341ficos melhorados": shader sharp-bilinear na GPU + 4:3
++	ConfMan.set("gfx_mode", enhanced ? "sharp_bilinear" : "none", ConfigManager::kApplicationDomain);
++	ConfMan.setBool("filtering", enhanced, ConfigManager::kApplicationDomain);
++	ConfMan.setBool("aspect_ratio", enhanced, ConfigManager::kApplicationDomain);
++
++	// Remove chaves conflitantes do dom\355nio do jogo para que os valores
++	// globais tenham efeito (o ConfigManager prioriza o dom\355nio do jogo).
++	static const char *const conflictingKeys[] = {
++		"gfx_mode", "filtering", "aspect_ratio", "stretch_mode", "fullscreen"
++	};
++	for (uint i = 0; i < ARRAYSIZE(conflictingKeys); i++) {
++		if (ConfMan.hasKey(conflictingKeys[i], "thedig"))
++			ConfMan.removeKey(conflictingKeys[i], "thedig");
++	}
++
++	if (flush)
++		ConfMan.flushToDisk();
++}
++
++bool TheDigLauncherDialog::checkGameData() {
++	const Common::String path = ConfMan.get("path", "thedig");
++	if (path.empty())
++		return false;
++
++	const Common::FSNode dir(path);
++	if (!dir.exists() || !dir.isDirectory())
++		return false;
++
++	Common::FSList files;
++	if (!dir.getChildren(files, Common::FSNode::kListAll))
++		return false;
++
++	bool hasExe = false, hasLanguage = false;
++	for (Common::FSList::const_iterator i = files.begin(), end = files.end(); i != end; ++i) {
++		const Common::String name = i->getName();
++		if (name.equalsIgnoreCase("DIG.EXE"))
++			hasExe = true;
++		else if (name.equalsIgnoreCase("LANGUAGE.BND"))
++			hasLanguage = true;
++	}
++
++	return hasExe && hasLanguage;
++}
++
++void TheDigLauncherDialog::refreshHint() {
++	const bool ok = checkGameData();
++
++	if (_startButton->isEnabled() != ok) {
++		_startButton->setEnabled(ok);
++		_startButton->markAsDirty();
++	}
++	if (_loadButton->isEnabled() != ok) {
++		_loadButton->setEnabled(ok);
++		_loadButton->markAsDirty();
++	}
++
++	if (ok)
++		_hintText->setLabel("Arquivos do jogo encontrados. Pronto para come\347\367ar.");
++	else
++		_hintText->setLabel("Arquivos do jogo n\343o encontrados! Instale a vers\343o PT-BR em Games/TheDig/DIG.");
++	_hintText->markAsDirty();
++}
++
++void TheDigLauncherDialog::startGame() {
++	ensureTarget();
++	applySettings(true);
++
++	ConfMan.setActiveDomain("thedig");
++	close();
++}
++
++void TheDigLauncherDialog::loadGame() {
++	ensureTarget();
++
++	const Plugin *plugin = nullptr;
++	EngineMan.findGame("dig", &plugin);
++
++	if (!plugin) {
++		MessageDialog dialog("Nenhuma engine capaz de rodar o The Dig foi encontrada.", "OK");
++		dialog.runModal();
++		return;
++	}
++
++	const int slot = _loadDialog->runModalWithPluginAndTarget(plugin, "thedig");
++	if (slot >= 0) {
++		ConfMan.setActiveDomain("thedig");
++		ConfMan.setInt("save_slot", slot, Common::ConfigManager::kTransientDomain);
++		applySettings(true);
++		close();
++	}
++}
++
++void TheDigLauncherDialog::open() {
++	// Limpa o dom\355nio ativo, caso voltemos a este di\341logo ap\363s uma
++	// falha ao iniciar o jogo. Sem isso, um novo "Iniciar" reusaria o
++	// dom\355nio antigo e um ESC sairia do app sem querer.
++	ConfMan.setActiveDomain("");
++
++	CursorMan.popAllCursors();
++	Dialog::open();
++
++	refreshHint();
++}
++
++void TheDigLauncherDialog::close() {
++	ConfMan.flushToDisk();
++	Dialog::close();
++}
++
++void TheDigLauncherDialog::reflowLayout() {
++	_w = g_system->getOverlayWidth();
++	_h = g_system->getOverlayHeight();
++
++	Dialog::reflowLayout();
++}
++
++void TheDigLauncherDialog::handleCommand(CommandSender *sender, uint32 cmd, uint32 data) {
++	switch (cmd) {
++	case kStartCmd:
++		startGame();
++		break;
++	case kLoadCmd:
++		loadGame();
++		break;
++	case kSubtitlesCmd:
++		if (!_initializing) {
++			ConfMan.setBool("subtitles", data != 0, "thedig");
++			// A engine do SCUMM v7/v8 for\347a legendas quando speech_mute
++			// \331 true; mantenha sempre desligado para as legendas valerem.
++			ConfMan.setBool("speech_mute", false, "thedig");
++			ConfMan.flushToDisk();
++		}
++		break;
++	case kGraphicsCmd:
++		if (!_initializing) {
++			applySettings(true);
++		}
++		break;
++	case kQuitCmd:
++		ConfMan.setActiveDomain("");
++		setResult(-1);
++		close();
++		break;
++	default:
++		Dialog::handleCommand(sender, cmd, data);
++	}
++}
++
++} // End of namespace GUI
+\ Nenhum caractere de nova linha no final do arquivo
+--- /dev/null
++++ b/gui/thedig-launcher.h	2026-12-18 12:13:57.963392929 -0300
+@@ -0,0 +1,80 @@
++/* ScummVM - Graphic Adventure Engine
++ *
++ * ScummVM is the legal property of its developers, whose names
++ * are too numerous to list here. Please refer to the COPYRIGHT
++ * file distributed with this source distribution.
++ *
++ * This program is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU General Public License
++ * as published by the Free Software Foundation; either version 2
++ * of the License, or (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this program; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301, USA.
++ *
++ */
++
++#ifndef GUI_THEDIG_LAUNCHER_H
++#define GUI_THEDIG_LAUNCHER_H
++
++#include "gui/dialog.h"
++
++namespace GUI {
++
++class ButtonWidget;
++class CheckboxWidget;
++class RadiobuttonGroup;
++class RadiobuttonWidget;
++class SaveLoadChooser;
++class StaticTextWidget;
++
++/**
++ * Launcher dedicado do The Dig para o app iOS.
++ *
++ * Evita o launcher generico do ScummVM: permite iniciar o jogo,
++ * carregar/gerenciar saves, alternar legendas e escolher entre
++ * "Graficos originais" e "Graficos melhorados".
++ */
++class TheDigLauncherDialog : public Dialog {
++public:
++	TheDigLauncherDialog();
++	virtual ~TheDigLauncherDialog();
++
++	virtual void handleCommand(CommandSender *sender, uint32 cmd, uint32 data);
++	virtual void reflowLayout();
++
++protected:
++	virtual void open();
++	virtual void close();
++
++private:
++	void build();
++	bool ensureTarget();
++	void loadSettings();
++	void applySettings(bool flush);
++	void refreshHint();
++	bool checkGameData();
++	void startGame();
++	void loadGame();
++
++	ButtonWidget *_startButton;
++	ButtonWidget *_loadButton;
++	ButtonWidget *_quitButton;
++	CheckboxWidget *_subtitlesCheckbox;
++	RadiobuttonGroup *_graphicsGroup;
++	RadiobuttonWidget *_graphicsOriginal;
++	RadiobuttonWidget *_graphicsEnhanced;
++	StaticTextWidget *_hintText;
++	SaveLoadChooser *_loadDialog;
++	bool _initializing;
++};
++
++} // End of namespace GUI
++
++#endif
+--- a/gui/themes/scummclassic/classic_layout_lowres.stx	2019-10-04 18:41:31.000000000 -0300
++++ b/gui/themes/scummclassic/classic_layout_lowres.stx	2026-12-18 12:15:07.642869345 -0300
+@@ -174,6 +174,48 @@
+ 		</layout>
+ 	</dialog>
+ 
++	<dialog name = 'TheDigLauncher' overlays = 'screen'>
++		<layout type = 'vertical' center = 'true' padding = '8, 8, 4, 8' spacing = '4'>
++			<widget name = 'Title'
++					height = 'Globals.Line.Height'
++					textalign = 'center'
++			/>
++			<widget name = 'Subtitle'
++					height = 'Globals.Line.Height'
++					textalign = 'center'
++			/>
++			<space size = '8' />
++			<widget name = 'StartButton'
++					height = 'Globals.Button.Height'
++			/>
++			<widget name = 'LoadButton'
++					height = 'Globals.Button.Height'
++			/>
++			<space size = '8' />
++			<widget name = 'GraphicsLabel'
++					height = 'Globals.Line.Height'
++			/>
++			<widget name = 'GraphicsOriginal'
++					height = 'Globals.Line.Height'
++			/>
++			<widget name = 'GraphicsEnhanced'
++					height = 'Globals.Line.Height'
++			/>
++			<widget name = 'SubtitlesCheckbox'
++					height = 'Globals.Line.Height'
++			/>
++			<space size = '8' />
++			<widget name = 'Hint'
++					height = 'Globals.Line.Height'
++					textalign = 'center'
++			/>
++			<space size = '8' />
++			<widget name = 'QuitButton'
++					height = 'Globals.Button.Height'
++			/>
++		</layout>
++	</dialog>
++
+ 	<dialog name = 'Browser' overlays = 'screen' inset = '8' shading = 'dim'>
+ 		<layout type = 'vertical' padding = '8, 8, 0, 4'>
+ 			<widget name = 'Headline'
+--- a/gui/themes/scummclassic/classic_layout.stx	2019-10-04 18:41:31.000000000 -0300
++++ b/gui/themes/scummclassic/classic_layout.stx	2026-12-18 12:15:07.642522654 -0300
+@@ -177,6 +177,58 @@
+ 		</layout>
+ 	</dialog>
+ 
++	<dialog name = 'TheDigLauncher' overlays = 'screen'>
++		<layout type = 'vertical' center = 'true' padding = '24, 24, 16, 24' spacing = '8'>
++			<widget name = 'Title'
++					width = '400'
++					height = '40'
++					textalign = 'center'
++			/>
++			<widget name = 'Subtitle'
++					width = '400'
++					height = 'Globals.Line.Height'
++					textalign = 'center'
++			/>
++			<space size = '16' />
++			<widget name = 'StartButton'
++					width = '400'
++					height = '44'
++			/>
++			<widget name = 'LoadButton'
++					width = '400'
++					height = '44'
++			/>
++			<space size = '16' />
++			<widget name = 'GraphicsLabel'
++					width = '400'
++					height = 'Globals.Line.Height'
++			/>
++			<widget name = 'GraphicsOriginal'
++					width = '400'
++					height = 'Globals.Line.Height'
++			/>
++			<widget name = 'GraphicsEnhanced'
++					width = '400'
++					height = 'Globals.Line.Height'
++			/>
++			<widget name = 'SubtitlesCheckbox'
++					width = '400'
++					height = 'Globals.Line.Height'
++			/>
++			<space size = '16' />
++			<widget name = 'Hint'
++					width = '600'
++					height = 'Globals.Line.Height'
++					textalign = 'center'
++			/>
++			<space size = '16' />
++			<widget name = 'QuitButton'
++					width = '200'
++					height = '40'
++			/>
++		</layout>
++	</dialog>
++
+ 	<dialog name = 'Browser' overlays = 'Dialog.Launcher.GameList' shading = 'dim'>
+ 		<layout type = 'vertical' padding = '8, 8, 8, 8'>
+ 			<widget name = 'Headline'
+Os arquivos binários base/scummvm-2.1.0/gui/themes/scummclassic.zip e new/scummvm-2.1.0/gui/themes/scummclassic.zip são diferentes
+--- a/gui/themes/scummmodern/scummmodern_layout_lowres.stx	2019-10-04 18:41:31.000000000 -0300
++++ b/gui/themes/scummmodern/scummmodern_layout_lowres.stx	2026-12-18 12:15:07.642127034 -0300
+@@ -172,6 +172,48 @@
+ 		</layout>
+ 	</dialog>
+ 
++	<dialog name = 'TheDigLauncher' overlays = 'screen'>
++		<layout type = 'vertical' center = 'true' padding = '8, 8, 4, 8' spacing = '4'>
++			<widget name = 'Title'
++					height = 'Globals.Line.Height'
++					textalign = 'center'
++			/>
++			<widget name = 'Subtitle'
++					height = 'Globals.Line.Height'
++					textalign = 'center'
++			/>
++			<space size = '8' />
++			<widget name = 'StartButton'
++					height = 'Globals.Button.Height'
++			/>
++			<widget name = 'LoadButton'
++					height = 'Globals.Button.Height'
++			/>
++			<space size = '8' />
++			<widget name = 'GraphicsLabel'
++					height = 'Globals.Line.Height'
++			/>
++			<widget name = 'GraphicsOriginal'
++					height = 'Globals.Line.Height'
++			/>
++			<widget name = 'GraphicsEnhanced'
++					height = 'Globals.Line.Height'
++			/>
++			<widget name = 'SubtitlesCheckbox'
++					height = 'Globals.Line.Height'
++			/>
++			<space size = '8' />
++			<widget name = 'Hint'
++					height = 'Globals.Line.Height'
++					textalign = 'center'
++			/>
++			<space size = '8' />
++			<widget name = 'QuitButton'
++					height = 'Globals.Button.Height'
++			/>
++		</layout>
++	</dialog>
++
+ 	<dialog name = 'Browser' overlays = 'screen' inset = '8' shading = 'dim'>
+ 		<layout type = 'vertical' padding = '8, 8, 0, 4'>
+ 			<widget name = 'Headline'
+--- a/gui/themes/scummmodern/scummmodern_layout.stx	2019-10-04 18:41:31.000000000 -0300
++++ b/gui/themes/scummmodern/scummmodern_layout.stx	2026-12-18 12:15:07.641705454 -0300
+@@ -191,6 +191,58 @@
+ 		</layout>
+ 	</dialog>
+ 
++	<dialog name = 'TheDigLauncher' overlays = 'screen'>
++		<layout type = 'vertical' center = 'true' padding = '24, 24, 16, 24' spacing = '8'>
++			<widget name = 'Title'
++					width = '400'
++					height = '40'
++					textalign = 'center'
++			/>
++			<widget name = 'Subtitle'
++					width = '400'
++					height = 'Globals.Line.Height'
++					textalign = 'center'
++			/>
++			<space size = '16' />
++			<widget name = 'StartButton'
++					width = '400'
++					height = '44'
++			/>
++			<widget name = 'LoadButton'
++					width = '400'
++					height = '44'
++			/>
++			<space size = '16' />
++			<widget name = 'GraphicsLabel'
++					width = '400'
++					height = 'Globals.Line.Height'
++			/>
++			<widget name = 'GraphicsOriginal'
++					width = '400'
++					height = 'Globals.Line.Height'
++			/>
++			<widget name = 'GraphicsEnhanced'
++					width = '400'
++					height = 'Globals.Line.Height'
++			/>
++			<widget name = 'SubtitlesCheckbox'
++					width = '400'
++					height = 'Globals.Line.Height'
++			/>
++			<space size = '16' />
++			<widget name = 'Hint'
++					width = '600'
++					height = 'Globals.Line.Height'
++					textalign = 'center'
++			/>
++			<space size = '16' />
++			<widget name = 'QuitButton'
++					width = '200'
++					height = '40'
++			/>
++		</layout>
++	</dialog>
++
+ 	<dialog name = 'Browser' overlays = 'Dialog.Launcher.GameList' shading = 'dim'>
+ 		<layout type = 'vertical' padding = '8, 8, 8, 8'>
+ 			<widget name = 'Headline'
+Os arquivos binários base/scummvm-2.1.0/gui/themes/scummmodern.zip e new/scummvm-2.1.0/gui/themes/scummmodern.zip são diferentes
+--- a/gui/themes/scummremastered/remastered_layout_lowres.stx	2019-10-04 18:41:31.000000000 -0300
++++ b/gui/themes/scummremastered/remastered_layout_lowres.stx	2026-12-18 12:15:07.641286243 -0300
+@@ -172,6 +172,48 @@
+ 		</layout>
+ 	</dialog>
+ 
++	<dialog name = 'TheDigLauncher' overlays = 'screen'>
++		<layout type = 'vertical' center = 'true' padding = '8, 8, 4, 8' spacing = '4'>
++			<widget name = 'Title'
++					height = 'Globals.Line.Height'
++					textalign = 'center'
++			/>
++			<widget name = 'Subtitle'
++					height = 'Globals.Line.Height'
++					textalign = 'center'
++			/>
++			<space size = '8' />
++			<widget name = 'StartButton'
++					height = 'Globals.Button.Height'
++			/>
++			<widget name = 'LoadButton'
++					height = 'Globals.Button.Height'
++			/>
++			<space size = '8' />
++			<widget name = 'GraphicsLabel'
++					height = 'Globals.Line.Height'
++			/>
++			<widget name = 'GraphicsOriginal'
++					height = 'Globals.Line.Height'
++			/>
++			<widget name = 'GraphicsEnhanced'
++					height = 'Globals.Line.Height'
++			/>
++			<widget name = 'SubtitlesCheckbox'
++					height = 'Globals.Line.Height'
++			/>
++			<space size = '8' />
++			<widget name = 'Hint'
++					height = 'Globals.Line.Height'
++					textalign = 'center'
++			/>
++			<space size = '8' />
++			<widget name = 'QuitButton'
++					height = 'Globals.Button.Height'
++			/>
++		</layout>
++	</dialog>
++
+ 	<dialog name = 'Browser' overlays = 'screen' inset = '8' shading = 'dim'>
+ 		<layout type = 'vertical' padding = '8, 8, 0, 4'>
+ 			<widget name = 'Headline'
+--- a/gui/themes/scummremastered/remastered_layout.stx	2019-10-04 18:41:31.000000000 -0300
++++ b/gui/themes/scummremastered/remastered_layout.stx	2026-12-18 12:15:07.640730023 -0300
+@@ -191,6 +191,58 @@
+ 		</layout>
+ 	</dialog>
+ 
++	<dialog name = 'TheDigLauncher' overlays = 'screen'>
++		<layout type = 'vertical' center = 'true' padding = '24, 24, 16, 24' spacing = '8'>
++			<widget name = 'Title'
++					width = '400'
++					height = '40'
++					textalign = 'center'
++			/>
++			<widget name = 'Subtitle'
++					width = '400'
++					height = 'Globals.Line.Height'
++					textalign = 'center'
++			/>
++			<space size = '16' />
++			<widget name = 'StartButton'
++					width = '400'
++					height = '44'
++			/>
++			<widget name = 'LoadButton'
++					width = '400'
++					height = '44'
++			/>
++			<space size = '16' />
++			<widget name = 'GraphicsLabel'
++					width = '400'
++					height = 'Globals.Line.Height'
++			/>
++			<widget name = 'GraphicsOriginal'
++					width = '400'
++					height = 'Globals.Line.Height'
++			/>
++			<widget name = 'GraphicsEnhanced'
++					width = '400'
++					height = 'Globals.Line.Height'
++			/>
++			<widget name = 'SubtitlesCheckbox'
++					width = '400'
++					height = 'Globals.Line.Height'
++			/>
++			<space size = '16' />
++			<widget name = 'Hint'
++					width = '600'
++					height = 'Globals.Line.Height'
++					textalign = 'center'
++			/>
++			<space size = '16' />
++			<widget name = 'QuitButton'
++					width = '200'
++					height = '40'
++			/>
++		</layout>
++	</dialog>
++
+ 	<dialog name = 'Browser' overlays = 'Dialog.Launcher.GameList' shading = 'dim'>
+ 		<layout type = 'vertical' padding = '8, 8, 8, 8'>
+ 			<widget name = 'Headline'
+Os arquivos binários base/scummvm-2.1.0/gui/themes/scummremastered.zip e new/scummvm-2.1.0/gui/themes/scummremastered.zip são diferentes
