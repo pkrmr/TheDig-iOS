@@ -57,7 +57,7 @@
  			""
  			"void main(void) {"
  			"	DestColor = vec4(Position.x, Position.y, 0, 1);"
-@@ -280,14 +280,39 @@
+@@ -280,15 +280,40 @@
  			"	gl_Position = vec4((Position.x / ScreenSize.x) * 2.0 - 1.0, (1.0 - (Position.y + Shake) / ScreenSize.y) * 2.0 - 1.0, 0, 1);"
  			"}";
  
@@ -68,38 +68,44 @@
 +	// TextureSize is the real (POT) size of the screen texture and SharpScale
 +	// the ratio between the on-screen rect and the game resolution.
  	const char *fragmentPrg =
-+			"#ifdef GL_FRAGMENT_PRECISION_HIGH"
-+			"precision highp float;"
-+			"#define VarPrecision highp"
-+			"#else"
-+			"precision mediump float;"
-+			"#define VarPrecision mediump"
-+			"#endif"
-+			""
- 			"uniform sampler2D Texture;"
-+			"uniform float Enhanced;"
-+			"uniform vec2 TextureSize;"
-+			"uniform vec2 SharpScale;"
- 			""
+-			"uniform sampler2D Texture;"
+-			""
 -			"varying lowp vec4 DestColor;"
 -			"varying lowp vec2 o_TexCoord;"
-+			"VarPrecision vec4 DestColor;"
-+			"VarPrecision vec2 o_TexCoord;"
- 			""
- 			"void main(void) {"
+-			""
+-			"void main(void) {"
 -			"	gl_FragColor = texture2D(Texture, o_TexCoord);"
-+			"	if (Enhanced > 0.5) {"
-+			"		vec2 p = o_TexCoord * TextureSize;"
-+			"		vec2 base = floor(p);"
-+			"		vec2 frac = clamp((fract(p) - 0.5) * SharpScale + 0.5, 0.0, 1.0);"
-+			"		vec2 uv = (base + frac) / TextureSize;"
-+			"		gl_FragColor = texture2D(Texture, uv);"
-+			"	} else {"
-+			"		gl_FragColor = texture2D(Texture, o_TexCoord);"
-+			"	}"
- 			"}";
+-			"}";
++			"#ifdef GL_FRAGMENT_PRECISION_HIGH\n"
++			"precision highp float;\n"
++			"#define VarPrecision highp\n"
++			"#else\n"
++			"precision mediump float;\n"
++			"#define VarPrecision mediump\n"
++			"#endif\n"
++			"\n"
++			"uniform sampler2D Texture;\n"
++			"uniform float Enhanced;\n"
++			"uniform vec2 TextureSize;\n"
++			"uniform vec2 SharpScale;\n"
++			"\n"
++			"VarPrecision vec4 DestColor;\n"
++			"VarPrecision vec2 o_TexCoord;\n"
++			"\n"
++			"void main(void) {\n"
++			"\tif (Enhanced > 0.5) {\n"
++			"\t\tvec2 p = o_TexCoord * TextureSize;\n"
++			"\t\tvec2 base = floor(p);\n"
++			"\t\tvec2 frac = clamp((fract(p) - 0.5) * SharpScale + 0.5, 0.0, 1.0);\n"
++			"\t\tvec2 uv = (base + frac) / TextureSize;\n"
++			"\t\tgl_FragColor = texture2D(Texture, uv);\n"
++			"\t} else {\n"
++			"\t\tgl_FragColor = texture2D(Texture, o_TexCoord);\n"
++			"\t}\n"
++			"}\n";
  
  	_vertexShader = [self compileShader:vertexPrg withType:GL_VERTEX_SHADER];
+ 	_fragmentShader = [self compileShader:fragmentPrg withType:GL_FRAGMENT_SHADER];
 @@ -311,6 +336,10 @@
  	_textureSlot = (GLuint) glGetUniformLocation(programHandle, "Texture");
  	_shakeSlot = (GLuint) glGetUniformLocation(programHandle, "Shake");
@@ -211,6 +217,50 @@
  #endif
  			// Reset RTL flag in case we want to load another engine
  			g_system->getEventManager()->resetRTL();
+--- a/gui/ThemeEngine.h
++++ b/gui/ThemeEngine.h
+@@ -132,6 +132,8 @@
+ 	kTextDataNormalFont,
+ 	kTextDataTooltip,
+ 	kTextDataConsole,
++	kTextDataTheDig,
++	kTextDataTheDigSmall,
+ 	kTextDataMAX
+ };
+ 
+@@ -222,6 +224,8 @@
+ 		kFontStyleFixedItalic = 5,  ///< Fixed size italic font.
+ 		kFontStyleTooltip = 6,      ///< Tiny console font
+ 		kFontStyleConsole = 7,      ///< Debug console font
++		kFontStyleTheDig = 8,       ///< Fonte grande do launcher do The Dig
++		kFontStyleTheDigSmall = 9,  ///< Fonte pequena do launcher do The Dig
+ 		kFontStyleMax
+ 	};
+ 
+@@ -361,6 +365,10 @@
+ 			return kTextDataTooltip;
+ 		if (font == kFontStyleConsole)
+ 			return kTextDataConsole;
++		if (font == kFontStyleTheDig)
++			return kTextDataTheDig;
++		if (font == kFontStyleTheDigSmall)
++			return kTextDataTheDigSmall;
+ 		return kTextDataDefault;
+ 	}
+ 
+--- a/gui/ThemeParser.cpp
++++ b/gui/ThemeParser.cpp
+@@ -41,7 +41,9 @@
+ 	{ kTextDataButton,			"text_button" },
+ 	{ kTextDataNormalFont,		"text_normal" },
+ 	{ kTextDataTooltip,			"tooltip_normal" },
+-	{ kTextDataConsole,			"console" }
++	{ kTextDataConsole,			"console" },
++	{ kTextDataTheDig,			"text_thedig" },
++	{ kTextDataTheDigSmall,		"text_thedig_small" }
+ };
+ 
+ 
 --- a/gui/module.mk
 +++ b/gui/module.mk
 @@ -26,6 +26,7 @@
@@ -1865,50 +1915,6 @@
 +} // End of namespace GUI
 +
 +#endif
---- a/gui/ThemeEngine.h
-+++ b/gui/ThemeEngine.h
-@@ -132,6 +132,8 @@
- 	kTextDataNormalFont,
- 	kTextDataTooltip,
- 	kTextDataConsole,
-+	kTextDataTheDig,
-+	kTextDataTheDigSmall,
- 	kTextDataMAX
- };
- 
-@@ -222,6 +224,8 @@
- 		kFontStyleFixedItalic = 5,  ///< Fixed size italic font.
- 		kFontStyleTooltip = 6,      ///< Tiny console font
- 		kFontStyleConsole = 7,      ///< Debug console font
-+		kFontStyleTheDig = 8,       ///< Fonte grande do launcher do The Dig
-+		kFontStyleTheDigSmall = 9,  ///< Fonte pequena do launcher do The Dig
- 		kFontStyleMax
- 	};
- 
-@@ -361,6 +365,10 @@
- 			return kTextDataTooltip;
- 		if (font == kFontStyleConsole)
- 			return kTextDataConsole;
-+		if (font == kFontStyleTheDig)
-+			return kTextDataTheDig;
-+		if (font == kFontStyleTheDigSmall)
-+			return kTextDataTheDigSmall;
- 		return kTextDataDefault;
- 	}
- 
---- a/gui/ThemeParser.cpp
-+++ b/gui/ThemeParser.cpp
-@@ -41,7 +41,9 @@
- 	{ kTextDataButton,			"text_button" },
- 	{ kTextDataNormalFont,		"text_normal" },
- 	{ kTextDataTooltip,			"tooltip_normal" },
--	{ kTextDataConsole,			"console" }
-+	{ kTextDataConsole,			"console" },
-+	{ kTextDataTheDig,			"text_thedig" },
-+	{ kTextDataTheDigSmall,		"text_thedig_small" }
- };
- 
- 
 --- a/gui/themes/scummclassic/classic_gfx.stx
 +++ b/gui/themes/scummclassic/classic_gfx.stx
 @@ -40,6 +40,16 @@
