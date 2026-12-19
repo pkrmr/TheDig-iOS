@@ -20,3 +20,6 @@
 *.d
 *.log
 .DS_Store
+
+# Zip do fonte (extraído no build)
+/src/*.zip

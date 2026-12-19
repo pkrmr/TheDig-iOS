@@ -1,46 +1,37 @@
---- a/backends/platform/ios7/ios7_common.h	2019-10-04 18:41:29.000000000 -0300
-+++ b/backends/platform/ios7/ios7_common.h	2026-12-18 12:15:59.737509273 -0300
-@@ -65,6 +65,10 @@
- enum GraphicsModes {
- 	kGraphicsModeNone = 1,
+--- a/backends/platform/ios7/ios7_common.h
++++ b/backends/platform/ios7/ios7_common.h
+@@ -73,7 +73,8 @@
+ 	kGraphicsModeHQ2x,
+ 	kGraphicsModeHQ3x,
+ 	kGraphicsModeTV2x,
+-	kGraphicsModeDotMatrix
++	kGraphicsModeDotMatrix,
++	kGraphicsModeSharpBilinear
+ };
  
-+	// Enhanced graphics mode: sharp-bilinear scaling via a GPU shader
-+	// (no CPU scaler). Selected by the dedicated The Dig launcher.
-+	kGraphicsModeSharpBilinear,
-+
- 	kGraphicsMode2xSaI,
- 	kGraphicsModeSuper2xSaI,
- 	kGraphicsModeSuperEagle,
---- a/backends/platform/ios7/ios7_osys_main.cpp	2019-10-04 18:41:29.000000000 -0300
-+++ b/backends/platform/ios7/ios7_osys_main.cpp	2026-12-18 12:16:15.811531784 -0300
-@@ -53,6 +53,7 @@
+ struct VideoContext {
+--- a/backends/platform/ios7/ios7_osys_main.cpp
++++ b/backends/platform/ios7/ios7_osys_main.cpp
+@@ -71,6 +71,7 @@
+ 	{"dotmatrix", "DotMatrix", kGraphicsModeDotMatrix},
+ #endif
+ #endif
++	{ "sharp_bilinear", "Sharp Bilinear", kGraphicsModeSharpBilinear },
+ 	{ 0, 0, 0 }
+ };
  
- const OSystem::GraphicsMode OSystem_iOS7::s_supportedGraphicsModes[] = {
- 	{ "none", "Normal", kGraphicsModeNone },
-+	{ "sharp_bilinear", "Sharp Bilinear (GPU)", kGraphicsModeSharpBilinear },
- 
- #ifdef ENABLE_IOS7_SCALERS
- #ifdef USE_SCALERS
-@@ -171,6 +172,7 @@
- 	switch (f) {
- 	case kFeatureCursorPalette:
- 	case kFeatureFilteringMode:
-+	case kFeatureAspectRatioCorrection:
- 	case kFeatureVirtualKeyboard:
- 	case kFeatureClipboardSupport:
- 	case kFeatureOpenUrl:
---- a/backends/platform/ios7/ios7_osys_video.mm	2019-10-04 18:41:29.000000000 -0300
-+++ b/backends/platform/ios7/ios7_osys_video.mm	2026-12-18 12:16:46.112578276 -0300
-@@ -92,6 +92,7 @@
- bool OSystem_iOS7::setGraphicsMode(int mode) {
- 	switch (mode) {
- 	case kGraphicsModeNone:
+--- a/backends/platform/ios7/ios7_osys_video.mm
++++ b/backends/platform/ios7/ios7_osys_video.mm
+@@ -101,6 +101,7 @@
+ 	case kGraphicsModeHQ3x:
+ 	case kGraphicsModeTV2x:
+ 	case kGraphicsModeDotMatrix:
 +	case kGraphicsModeSharpBilinear:
- 	case kGraphicsMode2xSaI:
- 	case kGraphicsModeSuper2xSaI:
- 	case kGraphicsModeSuperEagle:
---- a/backends/platform/ios7/ios7_video.h	2019-10-04 18:41:29.000000000 -0300
-+++ b/backends/platform/ios7/ios7_video.h	2026-12-18 12:32:45.289610056 -0300
+ 		_videoContext->graphicsMode = (GraphicsModes)mode;
+ 		return true;
+ 
+--- a/backends/platform/ios7/ios7_video.h
++++ b/backends/platform/ios7/ios7_video.h
 @@ -66,6 +66,11 @@
  	GLuint _textureSlot;
  	GLuint _shakeSlot;
@@ -53,8 +44,8 @@
  	GLuint _positionSlot;
  	GLuint _textureCoordSlot;
  
---- a/backends/platform/ios7/ios7_video.mm	2019-10-04 18:41:29.000000000 -0300
-+++ b/backends/platform/ios7/ios7_video.mm	2026-12-18 12:35:59.834402112 -0300
+--- a/backends/platform/ios7/ios7_video.mm
++++ b/backends/platform/ios7/ios7_video.mm
 @@ -271,8 +271,8 @@
  			"attribute vec2 Position;"
  			"attribute vec2 TexCoord;"
@@ -120,7 +111,19 @@
  	_positionSlot = (GLuint) glGetAttribLocation(programHandle, "Position");
  	_textureCoordSlot = (GLuint) glGetAttribLocation(programHandle, "TexCoord");
  
-@@ -668,6 +697,18 @@
+@@ -560,6 +589,11 @@
+ 		scaler = DotMatrix;
+ 		scalerScale = 2;
+ 		break;
++
++	case kGraphicsModeSharpBilinear:
++		// Sharp bilinear é feito no shader de fragmento (sem scaler CPU).
++		// O filtro de textura continua controlado por kFeatureFilteringMode.
++		break;
+ #endif
+ 
+ 	default:
+@@ -668,6 +702,18 @@
  
  	[self setFilterModeForTexture:_screenTexture];
  
@@ -139,7 +142,7 @@
  	// Unfortunately we have to update the whole texture every frame, since glTexSubImage2D is actually slower in all cases
  	// due to the iPhone internals having to convert the whole texture back from its internal format when used.
  	// In the future we could use several tiled textures instead.
-@@ -716,6 +757,9 @@
+@@ -716,6 +762,9 @@
  
  	[self setFilterModeForTexture:_overlayTexture];
  
@@ -149,7 +152,7 @@
  	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, _videoContext.overlayTexture.w, _videoContext.overlayTexture.h, 0, GL_RGBA, GL_UNSIGNED_SHORT_5_5_5_1, _videoContext.overlayTexture.getPixels()); printOpenGLError();
  	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4); printOpenGLError();
  }
-@@ -725,7 +769,13 @@
+@@ -725,7 +774,13 @@
  	glVertexAttribPointer(_positionSlot, 2, GL_FLOAT, GL_FALSE, sizeof(GLVertex), 0);
  	glVertexAttribPointer(_textureCoordSlot, 2, GL_FLOAT, GL_FALSE, sizeof(GLVertex), (GLvoid *) (sizeof(GLfloat) * 2));
  
@@ -164,69 +167,63 @@
  
  	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4); printOpenGLError();
  }
-Os arquivos binários base/scummvm-2.1.0/backends/platform/psp/kbd.zip e new/scummvm-2.1.0/backends/platform/psp/kbd.zip são diferentes
-Os arquivos binários base/scummvm-2.1.0/backends/vkeybd/packs/vkeybd_default.zip e new/scummvm-2.1.0/backends/vkeybd/packs/vkeybd_default.zip são diferentes
-Os arquivos binários base/scummvm-2.1.0/backends/vkeybd/packs/vkeybd_small.zip e new/scummvm-2.1.0/backends/vkeybd/packs/vkeybd_small.zip são diferentes
---- a/base/main.cpp	2019-10-04 18:41:29.000000000 -0300
-+++ b/base/main.cpp	2026-12-18 12:15:50.792497415 -0300
-@@ -85,6 +85,7 @@
- #else
- #include "gui/launcher.h"
+--- a/base/main.cpp
++++ b/base/main.cpp
+@@ -78,7 +78,9 @@
  #endif
-+#include "gui/thedig-launcher.h"
+ #endif
  
- #ifdef USE_UPDATES
- #include "gui/updates-dialog.h"
-@@ -102,7 +103,9 @@
+-#if defined(_WIN32_WCE)
++#if defined(THE_DIG_APP)
++#include "gui/thedig-launcher.h"
++#elif defined(_WIN32_WCE)
+ #include "backends/platform/wince/CELauncherDialog.h"
+ #elif defined(__DC__)
+ #include "backends/platform/dc/DCLauncherDialog.h"
+@@ -97,7 +99,9 @@
+ 	// blindly be passed to the first game launched from the launcher.
+ 	ConfMan.getDomain(Common::ConfigManager::kTransientDomain)->clear();
+ 
+-#if defined(_WIN32_WCE)
++#if defined(THE_DIG_APP)
++	GUI::TheDigLauncherDialog dlg;
++#elif defined(_WIN32_WCE)
+ 	CELauncherDialog dlg;
  #elif defined(__DC__)
  	DCLauncherDialog dlg;
- #else
--	GUI::LauncherDialog dlg;
-+	// App dedicado ao The Dig: usa o launcher pr\363prio, sem a lista
-+	// gen\351rica de jogos do ScummVM.
-+	GUI::TheDigLauncherDialog dlg;
- #endif
- 	return (dlg.runModal() != -1);
- }
-@@ -529,8 +532,12 @@
- #endif
+@@ -590,8 +594,17 @@
  
- 	// Unless a game was specified, show the launcher dialog
--	if (0 == ConfMan.getActiveDomain())
-+	if (0 == ConfMan.getActiveDomain()) {
- 		launcherDialog();
-+		// Reaplica as op\347\365es gr\341ficas que o launcher pode ter alterado
-+		// antes de o jogo ser iniciado no loop abaixo.
-+		setupGraphics(system);
-+	}
- 
- 	// FIXME: We're now looping the launcher. This, of course, doesn't
- 	// work as well as it should. In theory everything should be destroyed
-@@ -642,6 +649,9 @@
- 		setupGraphics(system);
- 		if (0 == ConfMan.getActiveDomain()) {
- 			launcherDialog();
-+			// Reaplica as op\347\365es gr\341ficas que o launcher pode ter
-+			// alterado antes de (re)iniciar o jogo no loop.
-+			setupGraphics(system);
- 		}
- 	}
- #ifdef USE_CLOUD
-Os arquivos binários base/scummvm-2.1.0/dists/engine-data/wintermute.zip e new/scummvm-2.1.0/dists/engine-data/wintermute.zip são diferentes
-Os arquivos binários base/scummvm-2.1.0/dists/networking/wwwroot.zip e new/scummvm-2.1.0/dists/networking/wwwroot.zip são diferentes
---- a/gui/module.mk	2019-10-04 18:41:31.000000000 -0300
-+++ b/gui/module.mk	2026-12-18 12:14:37.892419839 -0300
-@@ -20,6 +20,7 @@
- 	predictivedialog.o \
- 	saveload.o \
- 	saveload-dialog.o \
+ 			// Quit unless an error occurred, or Return to launcher was requested
+ #ifndef FORCE_RTL
+-			if (result.getCode() == Common::kNoError && !g_system->getEventManager()->shouldRTL())
+-				break;
++			if (result.getCode() == Common::kNoError && !g_system->getEventManager()->shouldRTL()) {
++#if defined(THE_DIG_APP)
++				// No app THE Dig: verifica se deve retornar ao menu
++				bool returnToMenu = ConfMan.getBool("return_to_menu", "thedig");
++				if (!returnToMenu)
++					break;  // Encerra o app
++				// Senão continua o loop -> launcherDialog()
++#else
++				break;  // Comportamento padrão: encerra
++#endif
++			}
+ #endif
+ 			// Reset RTL flag in case we want to load another engine
+ 			g_system->getEventManager()->resetRTL();
+--- a/gui/module.mk
++++ b/gui/module.mk
+@@ -26,6 +26,7 @@
+ 	ThemeLayout.o \
+ 	ThemeParser.o \
+ 	Tooltip.o \
 +	thedig-launcher.o \
- 	themebrowser.o \
- 	ThemeEngine.o \
- 	ThemeEval.o \
+ 	unknown-game-dialog.o \
+ 	animation/Animation.o \
+ 	animation/RepeatAnimationWrapper.o \
 --- /dev/null
-+++ b/gui/thedig-launcher.cpp	2026-12-18 12:39:00.675761783 -0300
-@@ -0,0 +1,286 @@
++++ b/gui/thedig-launcher.cpp
+@@ -0,0 +1,1404 @@
 +/* ScummVM - Graphic Adventure Engine
 + *
 + * ScummVM is the legal property of its developers, whose names
@@ -254,85 +251,85 @@ Os arquivos binários base/scummvm-2.1.0/dists/networking/wwwroot.zip e new/scum
 +#include "common/system.h"
 +#include "common/util.h"
 +
++#include "base/plugins.h"
 +#include "engines/engine.h"
++#include "engines/metaengine.h"
++#include "engines/savestate.h"
 +
++#include "graphics/font.h"
++#include "graphics/surface.h"
++
++#include "gui/ThemeEngine.h"
 +#include "gui/gui-manager.h"
-+#include "gui/message.h"
-+#include "gui/saveload.h"
 +#include "gui/thedig-launcher.h"
-+#include "gui/widget.h"
-+
-+#include "graphics/cursorman.h"
 +
 +using Common::ConfigManager;
 +
 +namespace GUI {
 +
-+enum {
-+	kStartCmd     = 'TDST',
-+	kLoadCmd      = 'TDLD',
-+	kSubtitlesCmd = 'TDSB',
-+	kGraphicsCmd  = 'TDGF',
-+	kQuitCmd      = 'TDQT'
-+};
-+
-+// Caminho dos dados do jogo The Dig (vers\343o PT-BR) no iPad/iPhone.
++// Caminho dos dados do jogo The Dig (versão PT-BR) no iPad/iPhone.
 +static const char *const kGameDataPath = "/var/mobile/Library/ScummVM/Games/TheDig/DIG";
++
++// Espaço de desenho de referência (4:3, paisagem), escalado para o overlay.
++static const int kDesignW = 1024;
++static const int kDesignH = 768;
++
++static const int kSaveRows = 6;
++
++static int confVolumeToLevel(int v) {
++	if (v <= 0)
++		return 0;
++	if (v >= 256)
++		return 10;
++	int level = (v * 10 + 128) / 256;
++	if (level < 0)
++		level = 0;
++	if (level > 10)
++		level = 10;
++	return level;
++}
++
++static int levelToConfVolume(int level) {
++	if (level <= 0)
++		return 0;
++	if (level >= 10)
++		return 256;
++	return (level * 256 + 5) / 10;
++}
 +
 +TheDigLauncherDialog::TheDigLauncherDialog()
 +	: Dialog(0, 0, 320, 200),
-+	  _startButton(nullptr), _loadButton(nullptr), _quitButton(nullptr),
-+	  _subtitlesCheckbox(nullptr), _graphicsGroup(nullptr),
-+	  _graphicsOriginal(nullptr), _graphicsEnhanced(nullptr),
-+	  _hintText(nullptr), _loadDialog(nullptr), _initializing(true) {
-+	_backgroundType = GUI::ThemeEngine::kDialogBackgroundMain;
++	  _screen(kScreenMain), _focus(0), _pressed(-1), _pressedZone(0),
++	  _hover(-1), _quitArmed(false),
++	  _loadScroll(0), _savesScrollableRows(kSaveRows),
++	  _scrollPressed(false), _scrollPressedDir(0),
++	  _musicLevel(8), _sfxLevel(8), _speechLevel(8),
++	  _optSubtitles(true), _optFilter(true), _optAspect(true),
++	  _gfxModeIndex(0), _dataOk(false),
++	  _canvasW(0), _canvasH(0), _scale(1.0f), _offX(0), _offY(0),
++	  _surfacesReady(false) {
++	_backgroundType = GUI::ThemeEngine::kDialogBackgroundNone;
 +
-+	_w = g_system->getOverlayWidth();
-+	_h = g_system->getOverlayHeight();
++	ensureTarget();
++	_dataOk = checkGameData();
 +
-+	build();
++	_w = g_gui.getWidth();
++	_h = g_gui.getHeight();
++	reconfigure();
 +
 +	GUI::GuiManager::instance()._launched = true;
 +}
 +
 +TheDigLauncherDialog::~TheDigLauncherDialog() {
-+	delete _loadDialog;
-+	delete _graphicsGroup;
++	if (_canvas.getPixels())
++		_canvas.free();
++	if (_background.getPixels())
++		_background.free();
 +}
 +
-+void TheDigLauncherDialog::build() {
-+	ensureTarget();
-+
-+	new StaticTextWidget(this, "TheDigLauncher.Title", "THE DIG", nullptr, ThemeEngine::kFontStyleBold);
-+	new StaticTextWidget(this, "TheDigLauncher.Subtitle", "Aventura gr\341fica de LucasArts", nullptr, ThemeEngine::kFontStyleNormal);
-+
-+	_startButton = new ButtonWidget(this, "TheDigLauncher.StartButton", "Iniciar Jogo", "Inicia o The Dig", kStartCmd);
-+	_loadButton = new ButtonWidget(this, "TheDigLauncher.LoadButton", "Carregar / Gerenciar Saves...", "Carrega ou apaga saves do jogo", kLoadCmd);
-+
-+	new StaticTextWidget(this, "TheDigLauncher.GraphicsLabel", "Op\347\365es gr\341ficas", nullptr, ThemeEngine::kFontStyleBold);
-+
-+	_graphicsGroup = new RadiobuttonGroup(this, kGraphicsCmd);
-+	_graphicsOriginal = new RadiobuttonWidget(this, "TheDigLauncher.GraphicsOriginal", _graphicsGroup, 0,
-+	                                          "Gr\341ficos originais", "Pixel perfeito, como na \353poca do CD-ROM");
-+	_graphicsEnhanced = new RadiobuttonWidget(this, "TheDigLauncher.GraphicsEnhanced", _graphicsGroup, 1,
-+	                                          "Gr\341ficas melhorados", "Tela cheia 4:3 com suaviza\347\343o n\343tida na GPU");
-+
-+	_subtitlesCheckbox = new CheckboxWidget(this, "TheDigLauncher.SubtitlesCheckbox", "Legendas",
-+	                                        "Mostra as legendas em portugu\352s", kSubtitlesCmd);
-+
-+	_hintText = new StaticTextWidget(this, "TheDigLauncher.Hint", "", nullptr, ThemeEngine::kFontStyleNormal);
-+
-+	_quitButton = new ButtonWidget(this, "TheDigLauncher.QuitButton", "Sair", "Encerra o aplicativo", kQuitCmd);
-+
-+	// Di\341logo de carregamento/ger\352ncia de saves
-+	_loadDialog = new SaveLoadChooser("Carregar jogo:", "Carregar", false);
-+
-+	loadSettings();
-+}
-+
-+bool TheDigLauncherDialog::ensureTarget() {
-+	// Garante que o dom\355nio de configura\347\343o do jogo exista, com os
-+	// valores padr\343o do app dedicado ao The Dig.
++void TheDigLauncherDialog::ensureTarget() {
++	// Garante que o domínio de configuração do jogo exista, com os
++	// valores padrão do app dedicado ao The Dig.
 +	ConfMan.addGameDomain("thedig");
 +
 +	if (!ConfMan.hasKey("gameid", "thedig"))
@@ -343,44 +340,31 @@ Os arquivos binários base/scummvm-2.1.0/dists/networking/wwwroot.zip e new/scum
 +		ConfMan.set("path", kGameDataPath, "thedig");
 +	if (!ConfMan.hasKey("guioptions", "thedig"))
 +		ConfMan.set("guioptions", "sndNoMIDI lang_Portuguese (Brazil)", "thedig");
++	if (!ConfMan.hasKey("subtitles", "thedig"))
++		ConfMan.setBool("subtitles", true, "thedig");
++	if (!ConfMan.hasKey("speech_mute", "thedig"))
++		ConfMan.setBool("speech_mute", false, "thedig");
++	if (!ConfMan.hasKey("return_to_menu", "thedig"))
++		ConfMan.setBool("return_to_menu", true, "thedig");
 +
-+	return true;
-+}
-+
-+void TheDigLauncherDialog::loadSettings() {
-+	_initializing = true;
-+
-+	// Op\347\365es gr\341ficas vivem no dom\355nio global do aplicativo
-+	const bool enhanced = (ConfMan.get("gfx_mode") == "sharp_bilinear");
-+	_graphicsGroup->setValue(enhanced ? 1 : 0);
-+
-+	_subtitlesCheckbox->setState(ConfMan.getBool("subtitles", "thedig"));
-+
-+	_initializing = false;
-+}
-+
-+void TheDigLauncherDialog::applySettings(bool flush) {
-+	const bool enhanced = (_graphicsGroup->getValue() == 1);
-+
-+	// Op\347\365es gr\341ficas globais (dom\355nio do aplicativo):
-+	//  - "Gr\341ficos originais": escala 1:1 sem filtro (visual do CD-ROM)
-+	//  - "Gr\341ficos melhorados": shader sharp-bilinear na GPU + 4:3
-+	ConfMan.set("gfx_mode", enhanced ? "sharp_bilinear" : "none", ConfigManager::kApplicationDomain);
-+	ConfMan.setBool("filtering", enhanced, ConfigManager::kApplicationDomain);
-+	ConfMan.setBool("aspect_ratio", enhanced, ConfigManager::kApplicationDomain);
-+
-+	// Remove chaves conflitantes do dom\355nio do jogo para que os valores
-+	// globais tenham efeito (o ConfigManager prioriza o dom\355nio do jogo).
++	// O domínio do jogo pode conter sobras de instalações antigas do ScummVM
++	// (ex.: gfx_mode=2xsai). Gráficos são configurados no domínio global do
++	// aplicativo; remover as chaves conflitantes evita que o jogo sobrescreva
++	// o modo escolhido no launcher (sharp_bilinear por padrão).
 +	static const char *const conflictingKeys[] = {
 +		"gfx_mode", "filtering", "aspect_ratio", "stretch_mode", "fullscreen"
 +	};
-+	for (uint i = 0; i < ARRAYSIZE(conflictingKeys); i++) {
++	for (uint i = 0; i < ARRAYSIZE(conflictingKeys); ++i) {
 +		if (ConfMan.hasKey(conflictingKeys[i], "thedig"))
 +			ConfMan.removeKey(conflictingKeys[i], "thedig");
 +	}
 +
-+	if (flush)
-+		ConfMan.flushToDisk();
++	// Padrões gráficos do aplicativo (domínio global).
++	if (!ConfMan.hasKey("gfx_mode", ConfigManager::kApplicationDomain)) {
++		ConfMan.set("gfx_mode", "sharp_bilinear", ConfigManager::kApplicationDomain);
++		ConfMan.setBool("filtering", true, ConfigManager::kApplicationDomain);
++		ConfMan.setBool("aspect_ratio", true, ConfigManager::kApplicationDomain);
++	}
 +}
 +
 +bool TheDigLauncherDialog::checkGameData() {
@@ -408,64 +392,857 @@ Os arquivos binários base/scummvm-2.1.0/dists/networking/wwwroot.zip e new/scum
 +	return hasExe && hasLanguage;
 +}
 +
-+void TheDigLauncherDialog::refreshHint() {
-+	const bool ok = checkGameData();
++// ---------------------------------------------------------------------------
++// Geometria e superfícies
++// ---------------------------------------------------------------------------
 +
-+	if (_startButton->isEnabled() != ok) {
-+		_startButton->setEnabled(ok);
-+		_startButton->markAsDirty();
-+	}
-+	if (_loadButton->isEnabled() != ok) {
-+		_loadButton->setEnabled(ok);
-+		_loadButton->markAsDirty();
++int TheDigLauncherDialog::sx(int x) const {
++	return _offX + (int)(x * _scale + 0.5f);
++}
++
++int TheDigLauncherDialog::sy(int y) const {
++	return _offY + (int)(y * _scale + 0.5f);
++}
++
++Common::Rect TheDigLauncherDialog::scaledRect(int x, int y, int w, int h) const {
++	return Common::Rect(sx(x), sy(y), sx(x + w), sy(y + h));
++}
++
++bool TheDigLauncherDialog::isPointIn(const Common::Rect &r, int x, int y) const {
++	return r.width() > 0 && r.height() > 0 && x >= r.left && x < r.right && y >= r.top && y < r.bottom;
++}
++
++uint32 TheDigLauncherDialog::colorRGB(byte r, byte g, byte b) const {
++	return _canvas.format.RGBToColor(r, g, b);
++}
++
++void TheDigLauncherDialog::createSurfaces() {
++	const Graphics::PixelFormat fmt = g_gui.theme()->getPixelFormat();
++	_canvasW = _w;
++	_canvasH = _h;
++
++	if (_canvas.getPixels())
++		_canvas.free();
++	_canvas.create(_canvasW, _canvasH, fmt);
++
++	buildBackground();
++	_surfacesReady = (_canvas.getPixels() != nullptr && _background.getPixels() != nullptr);
++}
++
++void TheDigLauncherDialog::buildBackground() {
++	const Graphics::PixelFormat fmt = g_gui.theme()->getPixelFormat();
++
++	if (_background.getPixels())
++		_background.free();
++	_background.create(_canvasW, _canvasH, fmt);
++
++	const Graphics::Surface *src = g_gui.theme()->getBitmap("thedig_bg.png");
++	const int bpp = _background.format.bytesPerPixel;
++
++	if (src && src->w > 0 && src->h > 0 && src->format == fmt) {
++		if (src->w == _canvasW && src->h == _canvasH) {
++			for (int y = 0; y < _canvasH; ++y)
++				memcpy(_background.getBasePtr(0, y), src->getBasePtr(0, y), _canvasW * bpp);
++		} else {
++			// Escala proporcional para o tamanho do overlay (sem recortar/distorcer).
++			for (int y = 0; y < _canvasH; ++y) {
++				int srcY = (int)((int64)y * src->h / _canvasH);
++				if (srcY >= src->h)
++					srcY = src->h - 1;
++				const byte *srcRow = (const byte *)src->getBasePtr(0, srcY);
++				byte *dstRow = (byte *)_background.getBasePtr(0, y);
++				for (int x = 0; x < _canvasW; ++x) {
++					int srcX = (int)((int64)x * src->w / _canvasW);
++					if (srcX >= src->w)
++						srcX = src->w - 1;
++					memcpy(dstRow + x * bpp, srcRow + srcX * bpp, bpp);
++				}
++			}
++		}
++	} else {
++		// Fallback caso o bitmap do tema não esteja disponível.
++		_background.fillRect(Common::Rect(0, 0, _canvasW, _canvasH), fmt.RGBToColor(9, 11, 24));
++		Common::Rect band(0, _canvasH / 3, _canvasW, _canvasH * 2 / 3);
++		_background.fillRect(band, fmt.RGBToColor(28, 21, 48));
 +	}
 +
-+	if (ok)
-+		_hintText->setLabel("Arquivos do jogo encontrados. Pronto para come\347\367ar.");
-+	else
-+		_hintText->setLabel("Arquivos do jogo n\343o encontrados! Instale a vers\343o PT-BR em Games/TheDig/DIG.");
-+	_hintText->markAsDirty();
++	// Escurece levemente a arte para destacar o painel e os textos.
++	for (int y = 0; y < _canvasH; ++y) {
++		byte *row = (byte *)_background.getBasePtr(0, y);
++		for (int x = 0; x < _canvasW; ++x) {
++			byte *p = row + x * bpp;
++			uint32 c = 0;
++			if (bpp == 2) {
++				uint16 v;
++				memcpy(&v, p, 2);
++				c = v;
++			} else if (bpp == 4) {
++				memcpy(&c, p, 4);
++			} else {
++				c = *p;
++			}
++			byte r, g, b;
++			fmt.colorToRGB(c, r, g, b);
++			r = (byte)((r * 68) / 100);
++			g = (byte)((g * 68) / 100);
++			int nb = (b * 72) / 100 + 6;
++			if (nb > 255)
++				nb = 255;
++			b = (byte)nb;
++			c = fmt.RGBToColor(r, g, b);
++			if (bpp == 2) {
++				uint16 v = (uint16)c;
++				memcpy(p, &v, 2);
++			} else if (bpp == 4) {
++				memcpy(p, &c, 4);
++			} else {
++				*p = (byte)c;
++			}
++		}
++	}
++}
++
++void TheDigLauncherDialog::reconfigure() {
++	_w = g_gui.getWidth();
++	_h = g_gui.getHeight();
++	_scale = MIN((float)_w / (float)kDesignW, (float)_h / (float)kDesignH);
++	if (_scale <= 0.0f)
++		_scale = 1.0f;
++	_offX = (_w - (int)(kDesignW * _scale + 0.5f)) / 2;
++	_offY = (_h - (int)(kDesignH * _scale + 0.5f)) / 2;
++
++	createSurfaces();
++	rebuildItems();
++}
++
++void TheDigLauncherDialog::reflowLayout() {
++	Dialog::reflowLayout();
++	reconfigure();
++	requestRedraw();
++}
++
++// ---------------------------------------------------------------------------
++// Montagem das telas e navegação
++// ---------------------------------------------------------------------------
++
++void TheDigLauncherDialog::rebuildItems() {
++	_items.clear();
++	_scrollUpRect = Common::Rect();
++	_scrollDownRect = Common::Rect();
++
++	if (_screen == kScreenMain) {
++		struct MainBtn { int id; const char *label; };
++		static const MainBtn kMainBtns[] = {
++			{ kCmdNewGame, "NOVO JOGO" },
++			{ kCmdContinue, "CONTINUAR" },
++			{ kCmdLoad, "CARREGAR JOGO" },
++			{ kCmdOptions, "OPÇÕES" },
++			{ kCmdCredits, "CRÉDITOS" },
++			{ kCmdQuit, "SAIR" }
++		};
++		for (int i = 0; i < 6; ++i) {
++			Item it;
++			it.kind = kItemButton;
++			it.id = kMainBtns[i].id;
++			it.label = kMainBtns[i].label;
++			it.big = true;
++			it.rect = scaledRect(322, 258 + i * 61, 380, 52);
++			_items.push_back(it);
++		}
++	} else if (_screen == kScreenLoad) {
++		_savesScrollableRows = kSaveRows;
++		int maxScroll = MAX(0, (int)_saves.size() - kSaveRows);
++		if (_loadScroll < 0)
++			_loadScroll = 0;
++		if (_loadScroll > maxScroll)
++			_loadScroll = maxScroll;
++
++		for (int i = 0; i < (int)_saves.size(); ++i) {
++			Item it;
++			it.kind = kItemSave;
++			it.slot = _saves[i].slot;
++			it.label = _saves[i].description;
++			it.value = _saves[i].date;
++			if (!_saves[i].time.empty()) {
++				if (!it.value.empty())
++					it.value += " ";
++				it.value += _saves[i].time;
++			}
++			int row = i - _loadScroll;
++			if (row >= 0 && row < kSaveRows)
++				it.rect = scaledRect(172, 204 + row * 54, 644, 48);
++			_items.push_back(it);
++		}
++
++		if (maxScroll > 0) {
++			if (_loadScroll > 0)
++				_scrollUpRect = scaledRect(826, 204, 38, 38);
++			if (_loadScroll < maxScroll)
++				_scrollDownRect = scaledRect(826, 478, 38, 38);
++		}
++
++		Item back;
++		back.kind = kItemButton;
++		back.id = kCmdBack;
++		back.label = "VOLTAR";
++		back.big = true;
++		back.rect = scaledRect(412, 576, 200, 46);
++		_items.push_back(back);
++	} else if (_screen == kScreenOptions) {
++		struct OptRow { int id; const char *label; int y; ItemKind kind; };
++		static const OptRow kRows[] = {
++			{ kCmdOptMusic, "Música", 156, kItemSlider },
++			{ kCmdOptSfx, "Efeitos sonoros", 198, kItemSlider },
++			{ kCmdOptSpeech, "Voz", 240, kItemSlider },
++			{ kCmdOptSubtitles, "Legendas", 282, kItemToggle },
++			{ kCmdOptGfxMode, "Modo gráfico", 356, kItemCycler },
++			{ kCmdOptFilter, "Filtro de textura", 398, kItemToggle },
++			{ kCmdOptAspect, "Correção 4:3", 440, kItemToggle }
++		};
++		for (int i = 0; i < 7; ++i) {
++			Item it;
++			it.kind = kRows[i].kind;
++			it.id = kRows[i].id;
++			it.label = kRows[i].label;
++			it.big = false;
++			it.rect = scaledRect(122, kRows[i].y, 780, 40);
++			if (it.kind == kItemSlider || it.kind == kItemCycler) {
++				it.minusRect = scaledRect(122 + 780 - 86, kRows[i].y + 5, 38, 30);
++				it.plusRect = scaledRect(122 + 780 - 42, kRows[i].y + 5, 36, 30);
++			}
++			_items.push_back(it);
++		}
++
++		struct OptBtn { int id; const char *label; int x; int w; };
++		static const OptBtn kOptBtns[] = {
++			{ kCmdRestore, "RESTAURAR PADRÕES", 122, 260 },
++			{ kCmdCancel, "CANCELAR", 422, 210 },
++			{ kCmdApply, "APLICAR", 672, 230 }
++		};
++		for (int i = 0; i < 3; ++i) {
++			Item it;
++			it.kind = kItemButton;
++			it.id = kOptBtns[i].id;
++			it.label = kOptBtns[i].label;
++			it.big = false;
++			it.rect = scaledRect(kOptBtns[i].x, 608, kOptBtns[i].w, 44);
++			_items.push_back(it);
++		}
++	} else {
++		Item back;
++		back.kind = kItemButton;
++		back.id = kCmdBack;
++		back.label = "VOLTAR";
++		back.big = true;
++		back.rect = scaledRect(412, 604, 200, 46);
++		_items.push_back(back);
++	}
++
++	if (_focus >= (int)_items.size())
++		_focus = (int)_items.size() - 1;
++	if (_focus < 0)
++		_focus = 0;
++}
++
++void TheDigLauncherDialog::setScreen(Screen screen) {
++	_screen = screen;
++	_focus = 0;
++	_pressed = -1;
++	_pressedZone = 0;
++	_hover = -1;
++	_quitArmed = false;
++	_scrollPressed = false;
++	_scrollPressedDir = 0;
++	_notice.clear();
++
++	if (screen == kScreenLoad) {
++		reloadSaves();
++		_loadScroll = 0;
++	} else if (screen == kScreenOptions) {
++		loadPendingOptions();
++	}
++
++	rebuildItems();
++	requestRedraw();
++}
++
++void TheDigLauncherDialog::setNotice(const Common::String &msg) {
++	_notice = msg;
++	requestRedraw();
++}
++
++void TheDigLauncherDialog::requestRedraw() {
++	if (isVisible())
++		g_gui.scheduleTopDialogRedraw();
++}
++
++void TheDigLauncherDialog::focusItem(int index) {
++	if (_items.empty())
++		return;
++	if (index < 0)
++		index = 0;
++	if (index >= (int)_items.size())
++		index = (int)_items.size() - 1;
++
++	if (_screen == kScreenLoad && index < (int)_saves.size()) {
++		if (index < _loadScroll)
++			_loadScroll = index;
++		if (index >= _loadScroll + kSaveRows)
++			_loadScroll = index - kSaveRows + 1;
++	}
++
++	if (_screen == kScreenMain && _focus >= 0 && _focus < (int)_items.size()) {
++		if (_items[_focus].id == kCmdQuit && _items[index].id != kCmdQuit)
++			_quitArmed = false;
++	}
++
++	_focus = index;
++	_pressed = -1;
++	rebuildItems();
++	requestRedraw();
++}
++
++int TheDigLauncherDialog::nextEnabled(int from, int direction) const {
++	const int n = (int)_items.size();
++	if (n == 0)
++		return -1;
++	for (int i = 1; i <= n; ++i) {
++		int idx = (from + direction * i) % n;
++		if (idx < 0)
++			idx += n;
++		if (_items[idx].enabled)
++			return idx;
++	}
++	return from;
++}
++
++int TheDigLauncherDialog::itemAt(int x, int y) const {
++	for (int i = 0; i < (int)_items.size(); ++i) {
++		const Item &it = _items[i];
++		if (!it.enabled || it.rect.width() <= 0)
++			continue;
++		if (isPointIn(it.rect, x, y))
++			return i;
++	}
++	return -1;
++}
++
++int TheDigLauncherDialog::subZoneAt(const Item &item, int x, int y) const {
++	if (item.kind == kItemSlider || item.kind == kItemCycler) {
++		if (isPointIn(item.minusRect, x, y))
++			return 1;
++		if (isPointIn(item.plusRect, x, y))
++			return 2;
++		if (item.kind == kItemCycler)
++			return 2;
++		return 0;
++	}
++	return 0;
++}
++
++void TheDigLauncherDialog::adjustPendingVolume(int &level, int delta) {
++	level += delta;
++	if (level < 0)
++		level = 0;
++	if (level > 10)
++		level = 10;
++}
++
++void TheDigLauncherDialog::cyclePendingGfxMode(int delta) {
++	const int n = (int)_gfxModeNames.size();
++	if (n <= 0)
++		return;
++	_gfxModeIndex = (_gfxModeIndex + delta) % n;
++	if (_gfxModeIndex < 0)
++		_gfxModeIndex += n;
++}
++
++void TheDigLauncherDialog::activateItem(int index, int zone) {
++	if (index < 0 || index >= (int)_items.size())
++		return;
++	const Item it = _items[index];
++	if (!it.enabled)
++		return;
++
++	switch (_screen) {
++	case kScreenMain:
++		switch (it.id) {
++		case kCmdNewGame:
++			if (!checkGameData()) {
++				setNotice("Arquivos do jogo não encontrados.");
++				return;
++			}
++			startGame();
++			return;
++		case kCmdContinue:
++			if (!checkGameData()) {
++				setNotice("Arquivos do jogo não encontrados.");
++				return;
++			}
++			loadMostRecent();
++			return;
++		case kCmdLoad:
++			openLoadScreen();
++			return;
++		case kCmdOptions:
++			openOptionsScreen();
++			return;
++		case kCmdCredits:
++			setScreen(kScreenCredits);
++			return;
++		case kCmdQuit:
++			if (!_quitArmed) {
++				_quitArmed = true;
++				setNotice("Toque em SAIR novamente para encerrar.");
++				return;
++			}
++			ConfMan.setActiveDomain("");
++			setResult(-1);
++			close();
++			return;
++		default:
++			break;
++		}
++		break;
++
++	case kScreenLoad:
++		if (it.id == kCmdBack) {
++			setScreen(kScreenMain);
++			return;
++		}
++		if (it.kind == kItemSave)
++			loadSlot(it.slot);
++		return;
++
++	case kScreenOptions:
++		switch (it.id) {
++		case kCmdOptMusic:
++			adjustPendingVolume(_musicLevel, zone == 1 ? -1 : 1);
++			break;
++		case kCmdOptSfx:
++			adjustPendingVolume(_sfxLevel, zone == 1 ? -1 : 1);
++			break;
++		case kCmdOptSpeech:
++			adjustPendingVolume(_speechLevel, zone == 1 ? -1 : 1);
++			break;
++		case kCmdOptSubtitles:
++			_optSubtitles = !_optSubtitles;
++			break;
++		case kCmdOptGfxMode:
++			cyclePendingGfxMode(zone == 1 ? -1 : 1);
++			break;
++		case kCmdOptFilter:
++			_optFilter = !_optFilter;
++			break;
++		case kCmdOptAspect:
++			_optAspect = !_optAspect;
++			break;
++		case kCmdRestore:
++			resetPendingOptions();
++			_notice = "Padrões restaurados. Toque em APLICAR.";
++			break;
++		case kCmdCancel:
++			setScreen(kScreenMain);
++			return;
++		case kCmdApply:
++			applyPendingOptions();
++			setScreen(kScreenMain);
++			setNotice("Opções aplicadas.");
++			return;
++		default:
++			break;
++		}
++		requestRedraw();
++		return;
++
++	case kScreenCredits:
++		if (it.id == kCmdBack)
++			setScreen(kScreenMain);
++		return;
++	}
++}
++
++// ---------------------------------------------------------------------------
++// Configuração e saves
++// ---------------------------------------------------------------------------
++
++void TheDigLauncherDialog::loadPendingOptions() {
++	_musicLevel = confVolumeToLevel(ConfMan.getInt("music_volume", "thedig"));
++	_sfxLevel = confVolumeToLevel(ConfMan.getInt("sfx_volume", "thedig"));
++	_speechLevel = confVolumeToLevel(ConfMan.getInt("speech_volume", "thedig"));
++
++	_optSubtitles = ConfMan.getBool("subtitles", "thedig");
++	_optFilter = ConfMan.hasKey("filtering", ConfigManager::kApplicationDomain)
++	                 ? ConfMan.getBool("filtering", ConfigManager::kApplicationDomain)
++	                 : true;
++	_optAspect = ConfMan.hasKey("aspect_ratio", ConfigManager::kApplicationDomain)
++	                 ? ConfMan.getBool("aspect_ratio", ConfigManager::kApplicationDomain)
++	                 : true;
++
++	_gfxModeNames.clear();
++	_gfxModeDescs.clear();
++	const OSystem::GraphicsMode *gm = g_system->getSupportedGraphicsModes();
++	while (gm && gm->name) {
++		_gfxModeNames.push_back(gm->name);
++		_gfxModeDescs.push_back(gm->description ? gm->description : gm->name);
++		++gm;
++	}
++	if (_gfxModeNames.empty()) {
++		_gfxModeNames.push_back("none");
++		_gfxModeDescs.push_back("Normal");
++	}
++
++	const Common::String current = ConfMan.get("gfx_mode", ConfigManager::kApplicationDomain);
++	_gfxModeIndex = 0;
++	for (int i = 0; i < (int)_gfxModeNames.size(); ++i) {
++		if (_gfxModeNames[i] == current) {
++			_gfxModeIndex = i;
++			break;
++		}
++	}
++}
++
++void TheDigLauncherDialog::resetPendingOptions() {
++	_musicLevel = 8;
++	_sfxLevel = 8;
++	_speechLevel = 8;
++	_optSubtitles = true;
++	_optFilter = true;
++	_optAspect = true;
++
++	_gfxModeIndex = 0;
++	for (int i = 0; i < (int)_gfxModeNames.size(); ++i) {
++		if (_gfxModeNames[i] == "sharp_bilinear") {
++			_gfxModeIndex = i;
++			break;
++		}
++	}
++}
++
++void TheDigLauncherDialog::applyPendingOptions() {
++	ConfMan.setInt("music_volume", levelToConfVolume(_musicLevel), "thedig");
++	ConfMan.setInt("sfx_volume", levelToConfVolume(_sfxLevel), "thedig");
++	ConfMan.setInt("speech_volume", levelToConfVolume(_speechLevel), "thedig");
++	ConfMan.setBool("subtitles", _optSubtitles, "thedig");
++	ConfMan.setBool("speech_mute", false, "thedig");
++
++	const Common::String mode = (_gfxModeIndex >= 0 && _gfxModeIndex < (int)_gfxModeNames.size())
++	                                ? _gfxModeNames[_gfxModeIndex]
++	                                : Common::String("none");
++	ConfMan.set("gfx_mode", mode, ConfigManager::kApplicationDomain);
++	ConfMan.setBool("filtering", _optFilter, ConfigManager::kApplicationDomain);
++	ConfMan.setBool("aspect_ratio", _optAspect, ConfigManager::kApplicationDomain);
++
++	// Remove chaves conflitantes do domínio do jogo para que os valores
++	// globais tenham efeito (o ConfigManager prioriza o domínio ativo).
++	static const char *const conflictingKeys[] = {
++		"gfx_mode", "filtering", "aspect_ratio", "stretch_mode", "fullscreen"
++	};
++	for (uint i = 0; i < ARRAYSIZE(conflictingKeys); ++i) {
++		if (ConfMan.hasKey(conflictingKeys[i], "thedig"))
++			ConfMan.removeKey(conflictingKeys[i], "thedig");
++	}
++
++	ConfMan.flushToDisk();
++	applyGraphicsToSystem();
++}
++
++void TheDigLauncherDialog::applyGraphicsToSystem() {
++	const Common::String mode = ConfMan.get("gfx_mode", ConfigManager::kApplicationDomain);
++	const bool aspect = ConfMan.getBool("aspect_ratio", ConfigManager::kApplicationDomain);
++	const bool filtering = ConfMan.getBool("filtering", ConfigManager::kApplicationDomain);
++
++	int modeId = -1;
++	const OSystem::GraphicsMode *gm = g_system->getSupportedGraphicsModes();
++	while (gm && gm->name) {
++		if (mode == gm->name) {
++			modeId = gm->id;
++			break;
++		}
++		++gm;
++	}
++	if (modeId < 0)
++		return;
++
++	const bool alreadyApplied = (g_system->getGraphicsMode() == modeId &&
++	                             g_system->getFeatureState(OSystem::kFeatureAspectRatioCorrection) == aspect &&
++	                             g_system->getFeatureState(OSystem::kFeatureFilteringMode) == filtering);
++	if (alreadyApplied)
++		return;
++
++	g_system->beginGFXTransaction();
++	g_system->setGraphicsMode(mode.c_str());
++	g_system->setFeatureState(OSystem::kFeatureAspectRatioCorrection, aspect);
++	g_system->setFeatureState(OSystem::kFeatureFilteringMode, filtering);
++	g_system->endGFXTransaction();
++	g_gui.checkScreenChange();
++}
++
++void TheDigLauncherDialog::reloadSaves() {
++	_saves.clear();
++
++	const Plugin *plugin = nullptr;
++	EngineMan.findGame("dig", &plugin);
++	if (!plugin)
++		return;
++
++	const MetaEngine &meta = plugin->get<MetaEngine>();
++	const Common::String oldDomain = ConfMan.getActiveDomainName();
++
++	ConfMan.setActiveDomain("thedig");
++	SaveStateList list = meta.listSaves("thedig");
++	for (SaveStateList::const_iterator i = list.begin(); i != list.end(); ++i) {
++		const int slot = i->getSaveSlot();
++		const SaveStateDescriptor info = meta.querySaveMetaInfos("thedig", slot);
++		if (info.getSaveSlot() != slot)
++			continue; // save inválido/corrompido: não listar
++
++		SaveEntry entry;
++		entry.slot = slot;
++		entry.description = info.getDescription();
++		entry.date = info.getSaveDate();
++		entry.time = info.getSaveTime();
++		if (entry.description.empty())
++			entry.description = i->getDescription();
++		if (entry.description.empty())
++			entry.description = Common::String::format("Jogo salvo (slot %d)", slot);
++		_saves.push_back(entry);
++	}
++	ConfMan.setActiveDomain(oldDomain);
++
++	// Ordena do mais recente para o mais antigo; em empate, maior slot primeiro.
++	for (int i = 1; i < (int)_saves.size(); ++i) {
++		SaveEntry key = _saves[i];
++		const Common::String keyTime = key.date + " " + key.time;
++		int j = i - 1;
++		while (j >= 0) {
++			const Common::String otherTime = _saves[j].date + " " + _saves[j].time;
++			const bool comesBefore = (otherTime < keyTime) ||
++			                         (otherTime == keyTime && _saves[j].slot < key.slot);
++			if (!comesBefore)
++				break;
++			_saves[j + 1] = _saves[j];
++			--j;
++		}
++		_saves[j + 1] = key;
++	}
++}
++
++void TheDigLauncherDialog::openLoadScreen() {
++	reloadSaves();
++	_loadScroll = 0;
++	setScreen(kScreenLoad);
++}
++
++void TheDigLauncherDialog::openOptionsScreen() {
++	loadPendingOptions();
++	setScreen(kScreenOptions);
 +}
 +
 +void TheDigLauncherDialog::startGame() {
 +	ensureTarget();
-+	applySettings(true);
-+
 +	ConfMan.setActiveDomain("thedig");
++	if (ConfMan.hasKey("save_slot", ConfigManager::kTransientDomain))
++		ConfMan.removeKey("save_slot", ConfigManager::kTransientDomain);
++	if (ConfMan.hasKey("save_slot", "thedig"))
++		ConfMan.removeKey("save_slot", "thedig");
++	ConfMan.flushToDisk();
++
++	setResult(0);
 +	close();
 +}
 +
-+void TheDigLauncherDialog::loadGame() {
++void TheDigLauncherDialog::loadSlot(int slot) {
 +	ensureTarget();
++	ConfMan.setActiveDomain("thedig");
++	ConfMan.setInt("save_slot", slot, ConfigManager::kTransientDomain);
++	ConfMan.flushToDisk();
 +
-+	const Plugin *plugin = nullptr;
-+	EngineMan.findGame("dig", &plugin);
++	setResult(0);
++	close();
++}
 +
-+	if (!plugin) {
-+		MessageDialog dialog("Nenhuma engine capaz de rodar o The Dig foi encontrada.", "OK");
-+		dialog.runModal();
++void TheDigLauncherDialog::loadMostRecent() {
++	reloadSaves();
++	if (_saves.empty()) {
++		setNotice("Nenhum jogo salvo encontrado.");
++		return;
++	}
++	loadSlot(_saves[0].slot);
++}
++
++// ---------------------------------------------------------------------------
++// Eventos (toque e teclado)
++// ---------------------------------------------------------------------------
++
++void TheDigLauncherDialog::handleKeyDown(Common::KeyState state) {
++	if (!_notice.empty()) {
++		_notice.clear();
++		requestRedraw();
++	}
++
++	switch (state.keycode) {
++	case Common::KEYCODE_UP:
++		focusItem(nextEnabled(_focus, -1));
++		return;
++	case Common::KEYCODE_DOWN:
++		focusItem(nextEnabled(_focus, 1));
++		return;
++	case Common::KEYCODE_LEFT:
++		if (_screen == kScreenOptions && _focus >= 0 && _focus < (int)_items.size()) {
++			const Item &it = _items[_focus];
++			if (it.kind == kItemSlider || it.kind == kItemCycler)
++				activateItem(_focus, 1);
++		}
++		return;
++	case Common::KEYCODE_RIGHT:
++		if (_screen == kScreenOptions && _focus >= 0 && _focus < (int)_items.size()) {
++			const Item &it = _items[_focus];
++			if (it.kind == kItemSlider || it.kind == kItemCycler)
++				activateItem(_focus, 2);
++		}
++		return;
++	case Common::KEYCODE_RETURN:
++	case Common::KEYCODE_KP_ENTER:
++	case Common::KEYCODE_SPACE:
++		if (_focus >= 0 && _focus < (int)_items.size())
++			activateItem(_focus, 0);
++		return;
++	case Common::KEYCODE_ESCAPE:
++		if (_screen != kScreenMain)
++			setScreen(kScreenMain);
++		return;
++	default:
++		break;
++	}
++
++	Dialog::handleKeyDown(state);
++}
++
++void TheDigLauncherDialog::handleKeyUp(Common::KeyState state) {
++	Dialog::handleKeyUp(state);
++}
++
++void TheDigLauncherDialog::handleMouseDown(int x, int y, int button, int clickCount) {
++	if (button != 1)
++		return;
++
++	if (!_notice.empty()) {
++		_notice.clear();
++		requestRedraw();
++	}
++
++	if (_screen == kScreenLoad) {
++		if (isPointIn(_scrollUpRect, x, y)) {
++			_scrollPressed = true;
++			_scrollPressedDir = -1;
++			requestRedraw();
++			return;
++		}
++		if (isPointIn(_scrollDownRect, x, y)) {
++			_scrollPressed = true;
++			_scrollPressedDir = 1;
++			requestRedraw();
++			return;
++		}
++	}
++
++	const int idx = itemAt(x, y);
++	if (idx < 0)
++		return;
++
++	const Item &it = _items[idx];
++	const int zone = subZoneAt(it, x, y);
++	if (it.kind == kItemSlider && zone == 0)
++		return;
++
++	if (_screen == kScreenMain && it.id != kCmdQuit)
++		_quitArmed = false;
++
++	if (_focus != idx)
++		focusItem(idx);
++
++	_pressed = idx;
++	_pressedZone = zone;
++	requestRedraw();
++}
++
++void TheDigLauncherDialog::handleMouseUp(int x, int y, int button, int clickCount) {
++	if (button != 1)
++		return;
++
++	if (_scrollPressed) {
++		bool activateScroll = false;
++		if (_scrollPressedDir < 0 && isPointIn(_scrollUpRect, x, y))
++			activateScroll = true;
++		if (_scrollPressedDir > 0 && isPointIn(_scrollDownRect, x, y))
++			activateScroll = true;
++		_scrollPressed = false;
++		if (activateScroll) {
++			_loadScroll += _scrollPressedDir;
++			const int maxScroll = MAX(0, (int)_saves.size() - kSaveRows);
++			if (_loadScroll < 0)
++				_loadScroll = 0;
++			if (_loadScroll > maxScroll)
++				_loadScroll = maxScroll;
++			if (_focus < _loadScroll)
++				_focus = _loadScroll;
++			if (_focus >= _loadScroll + kSaveRows && _focus < (int)_saves.size())
++				_focus = _loadScroll + kSaveRows - 1;
++			rebuildItems();
++			requestRedraw();
++		} else {
++			requestRedraw();
++		}
 +		return;
 +	}
 +
-+	const int slot = _loadDialog->runModalWithPluginAndTarget(plugin, "thedig");
-+	if (slot >= 0) {
-+		ConfMan.setActiveDomain("thedig");
-+		ConfMan.setInt("save_slot", slot, Common::ConfigManager::kTransientDomain);
-+		applySettings(true);
-+		close();
++	if (_pressed < 0)
++		return;
++
++	const int idx = _pressed;
++	const int startZone = _pressedZone;
++	_pressed = -1;
++
++	if (idx >= (int)_items.size()) {
++		requestRedraw();
++		return;
++	}
++
++	// Ativa somente se o toque terminou no mesmo item (e na mesma subzona).
++	const int releaseIdx = itemAt(x, y);
++	const int releaseZone = (releaseIdx == idx) ? subZoneAt(_items[idx], x, y) : -1;
++	if (releaseIdx == idx && releaseZone == startZone) {
++		activateItem(idx, releaseZone);
++	} else {
++		requestRedraw();
 +	}
 +}
 +
-+void TheDigLauncherDialog::open() {
-+	// Limpa o dom\355nio ativo, caso voltemos a este di\341logo ap\363s uma
-+	// falha ao iniciar o jogo. Sem isso, um novo "Iniciar" reusaria o
-+	// dom\355nio antigo e um ESC sairia do app sem querer.
-+	ConfMan.setActiveDomain("");
++void TheDigLauncherDialog::handleMouseMoved(int x, int y, int button) {
++	const int idx = itemAt(x, y);
++	if (idx != _hover)
++		_hover = idx;
++}
 +
-+	CursorMan.popAllCursors();
++// ---------------------------------------------------------------------------
++// Ciclo de vida do diálogo
++// ---------------------------------------------------------------------------
++
++void TheDigLauncherDialog::open() {
 +	Dialog::open();
 +
-+	refreshHint();
++	ConfMan.setActiveDomain("");
++	ensureTarget();
++	ConfMan.flushToDisk();
++	_dataOk = checkGameData();
++
++	reconfigure();
++	setScreen(kScreenMain);
++
++	// Garante que o modo gráfico escolhido (sharp_bilinear por padrão) esteja
++	// ativo já no launcher, sem esperar o início do jogo.
++	applyGraphicsToSystem();
 +}
 +
 +void TheDigLauncherDialog::close() {
@@ -473,50 +1250,387 @@ Os arquivos binários base/scummvm-2.1.0/dists/networking/wwwroot.zip e new/scum
 +	Dialog::close();
 +}
 +
-+void TheDigLauncherDialog::reflowLayout() {
-+	_w = g_system->getOverlayWidth();
-+	_h = g_system->getOverlayHeight();
++void TheDigLauncherDialog::drawDialog(DrawLayer layerToDraw) {
++	if (!isVisible())
++		return;
 +
-+	Dialog::reflowLayout();
++	// Deixa o Dialog base fixar a camada ativa do tema (o desenho proprio so
++	// ocorre na camada de primeiro plano; o fundo e o overlay do app).
++	Dialog::drawDialog(layerToDraw);
++
++	if (layerToDraw != kDrawLayerForeground)
++		return;
++
++	if (!_surfacesReady)
++		createSurfaces();
++	if (!_canvas.getPixels())
++		return;
++
++	const int bpp = _canvas.format.bytesPerPixel;
++	for (int y = 0; y < _canvasH; ++y)
++		memcpy(_canvas.getBasePtr(0, y), _background.getBasePtr(0, y), _canvasW * bpp);
++
++	switch (_screen) {
++	case kScreenMain:
++		drawMainScreen();
++		break;
++	case kScreenLoad:
++		drawLoadScreen();
++		break;
++	case kScreenOptions:
++		drawOptionsScreen();
++		break;
++	case kScreenCredits:
++		drawCreditsScreen();
++		break;
++	}
++
++	drawItems();
++
++	g_gui.theme()->drawSurface(Common::Rect(0, 0, _canvasW, _canvasH), _canvas);
 +}
 +
-+void TheDigLauncherDialog::handleCommand(CommandSender *sender, uint32 cmd, uint32 data) {
-+	switch (cmd) {
-+	case kStartCmd:
-+		startGame();
-+		break;
-+	case kLoadCmd:
-+		loadGame();
-+		break;
-+	case kSubtitlesCmd:
-+		if (!_initializing) {
-+			ConfMan.setBool("subtitles", data != 0, "thedig");
-+			// A engine do SCUMM v7/v8 for\347a legendas quando speech_mute
-+			// \331 true; mantenha sempre desligado para as legendas valerem.
-+			ConfMan.setBool("speech_mute", false, "thedig");
-+			ConfMan.flushToDisk();
-+		}
-+		break;
-+	case kGraphicsCmd:
-+		if (!_initializing) {
-+			applySettings(true);
-+		}
-+		break;
-+	case kQuitCmd:
-+		ConfMan.setActiveDomain("");
-+		setResult(-1);
-+		close();
-+		break;
-+	default:
-+		Dialog::handleCommand(sender, cmd, data);
++// ---------------------------------------------------------------------------
++// Desenho
++// ---------------------------------------------------------------------------
++
++void TheDigLauncherDialog::fillRect(const Common::Rect &r, uint32 color) {
++	if (r.width() <= 0 || r.height() <= 0)
++		return;
++	Common::Rect clipped(r);
++	clipped.clip(_canvas.w, _canvas.h);
++	if (clipped.width() > 0 && clipped.height() > 0)
++		_canvas.fillRect(clipped, color);
++}
++
++void TheDigLauncherDialog::frameRect(const Common::Rect &r, uint32 color, int thickness) {
++	if (r.width() <= 0 || r.height() <= 0 || thickness <= 0)
++		return;
++	fillRect(Common::Rect(r.left, r.top, r.right, r.top + thickness), color);
++	fillRect(Common::Rect(r.left, r.bottom - thickness, r.right, r.bottom), color);
++	fillRect(Common::Rect(r.left, r.top, r.left + thickness, r.bottom), color);
++	fillRect(Common::Rect(r.right - thickness, r.top, r.right, r.bottom), color);
++}
++
++void TheDigLauncherDialog::drawDiamond(int cx, int cy, int radius, uint32 color) {
++	for (int dy = -radius; dy <= radius; ++dy) {
++		const int half = radius - ABS(dy);
++		fillRect(Common::Rect(cx - half, cy + dy, cx + half + 1, cy + dy + 1), color);
 +	}
 +}
 +
++void TheDigLauncherDialog::drawTriangle(int cx, int cy, int size, bool up, uint32 color) {
++	for (int i = 0; i < size; ++i) {
++		const int half = i;
++		const int y = up ? (cy - size / 2 + i) : (cy + size / 2 - i);
++		fillRect(Common::Rect(cx - half, y, cx + half + 1, y + 1), color);
++	}
++}
++
++void TheDigLauncherDialog::drawTextCentered(const Common::String &text, const Common::Rect &r, uint32 color, bool big) {
++	if (text.empty())
++		return;
++	const Graphics::Font *font = g_gui.theme()->getFont(big ? ThemeEngine::kFontStyleTheDig : ThemeEngine::kFontStyleTheDigSmall);
++	if (!font)
++		return;
++	const int y = r.top + (r.height() - font->getFontHeight()) / 2;
++	font->drawString(&_canvas, text, r.left, y, r.width(), color, Graphics::kTextAlignCenter);
++}
++
++void TheDigLauncherDialog::drawTextLeft(const Common::String &text, const Common::Rect &r, uint32 color, bool big) {
++	if (text.empty())
++		return;
++	const Graphics::Font *font = g_gui.theme()->getFont(big ? ThemeEngine::kFontStyleTheDig : ThemeEngine::kFontStyleTheDigSmall);
++	if (!font)
++		return;
++	const int y = r.top + (r.height() - font->getFontHeight()) / 2;
++	font->drawString(&_canvas, text, r.left, y, r.width(), color, Graphics::kTextAlignLeft);
++}
++
++void TheDigLauncherDialog::drawTextRight(const Common::String &text, const Common::Rect &r, uint32 color, bool big) {
++	if (text.empty())
++		return;
++	const Graphics::Font *font = g_gui.theme()->getFont(big ? ThemeEngine::kFontStyleTheDig : ThemeEngine::kFontStyleTheDigSmall);
++	if (!font)
++		return;
++	const int y = r.top + (r.height() - font->getFontHeight()) / 2;
++	font->drawString(&_canvas, text, r.left, y, r.width(), color, Graphics::kTextAlignRight);
++}
++
++void TheDigLauncherDialog::drawPanel(const Common::Rect &panel) {
++	fillRect(panel, colorRGB(11, 13, 27));
++
++	Common::Rect top(panel.left, panel.top, panel.right, panel.top + MAX(1, panel.height() / 3));
++	fillRect(top, colorRGB(16, 18, 36));
++
++	frameRect(panel, colorRGB(188, 146, 62), 2);
++	Common::Rect inner(panel.left + 5, panel.top + 5, panel.right - 5, panel.bottom - 5);
++	frameRect(inner, colorRGB(96, 76, 38), 1);
++
++	drawDiamond(panel.left, panel.top, 5, colorRGB(224, 182, 88));
++	drawDiamond(panel.right - 1, panel.top, 5, colorRGB(224, 182, 88));
++	drawDiamond(panel.left, panel.bottom - 1, 5, colorRGB(224, 182, 88));
++	drawDiamond(panel.right - 1, panel.bottom - 1, 5, colorRGB(224, 182, 88));
++}
++
++void TheDigLauncherDialog::drawMainScreen() {
++	_panel = scaledRect(302, 238, 420, 432);
++	drawPanel(_panel);
++
++	Common::String hint;
++	if (!_notice.empty()) {
++		hint = _notice;
++	} else if (_quitArmed) {
++		hint = "Toque em SAIR novamente para encerrar.";
++	} else if (!_dataOk) {
++		hint = "Arquivos do jogo não encontrados.";
++	} else {
++		hint = "Toque nos botões ou use as setas e Enter.";
++	}
++	const uint32 hintColor = (!_notice.empty() || _quitArmed || !_dataOk)
++	                             ? colorRGB(255, 208, 120)
++	                             : colorRGB(198, 178, 134);
++	drawTextCentered(hint, scaledRect(322, 626, 380, 28), hintColor, false);
++}
++
++void TheDigLauncherDialog::drawLoadScreen() {
++	_panel = scaledRect(152, 104, 720, 552);
++	drawPanel(_panel);
++
++	drawTextCentered("CARREGAR JOGO", scaledRect(172, 118, 680, 44), colorRGB(255, 214, 126), true);
++	fillRect(scaledRect(192, 166, 640, 2), colorRGB(96, 76, 38));
++
++	drawTextLeft("SLOT", scaledRect(176, 176, 100, 26), colorRGB(168, 146, 96), false);
++	drawTextLeft("DESCRIÇÃO", scaledRect(250, 176, 300, 26), colorRGB(168, 146, 96), false);
++	drawTextRight("DATA", scaledRect(620, 176, 192, 26), colorRGB(168, 146, 96), false);
++
++	if (_saves.empty()) {
++		drawTextCentered("Nenhum jogo salvo encontrado.", scaledRect(192, 300, 640, 40), colorRGB(240, 224, 180), true);
++		drawTextCentered("Salve durante o jogo para aparecer aqui.", scaledRect(192, 348, 640, 30), colorRGB(180, 164, 128), false);
++	} else {
++		if (!_scrollUpRect.isEmpty()) {
++			const uint32 fill = (_scrollPressed && _scrollPressedDir < 0) ? colorRGB(124, 80, 26) : colorRGB(24, 24, 38);
++			fillRect(_scrollUpRect, fill);
++			frameRect(_scrollUpRect, colorRGB(150, 116, 54), 1);
++			drawTriangle(_scrollUpRect.left + _scrollUpRect.width() / 2, _scrollUpRect.top + _scrollUpRect.height() / 2, 8, true, colorRGB(240, 206, 120));
++		}
++		if (!_scrollDownRect.isEmpty()) {
++			const uint32 fill = (_scrollPressed && _scrollPressedDir > 0) ? colorRGB(124, 80, 26) : colorRGB(24, 24, 38);
++			fillRect(_scrollDownRect, fill);
++			frameRect(_scrollDownRect, colorRGB(150, 116, 54), 1);
++			drawTriangle(_scrollDownRect.left + _scrollDownRect.width() / 2, _scrollDownRect.top + _scrollDownRect.height() / 2, 8, false, colorRGB(240, 206, 120));
++		}
++
++		const int first = _loadScroll + 1;
++		const int last = MIN((int)_saves.size(), _loadScroll + kSaveRows);
++		Common::String info = Common::String::format("Mostrando %d-%d de %d jogo(s) salvo(s)", first, last, (int)_saves.size());
++		drawTextCentered(info, scaledRect(192, 534, 640, 26), colorRGB(168, 146, 96), false);
++	}
++}
++
++void TheDigLauncherDialog::drawOptionsScreen() {
++	_panel = scaledRect(102, 70, 820, 612);
++	drawPanel(_panel);
++
++	drawTextCentered("OPÇÕES", scaledRect(122, 82, 780, 44), colorRGB(255, 214, 126), true);
++
++	drawTextLeft("ÁUDIO", scaledRect(122, 130, 400, 24), colorRGB(224, 182, 98), false);
++	drawTextLeft("GRÁFICOS", scaledRect(122, 330, 400, 24), colorRGB(224, 182, 98), false);
++	drawTextLeft("CONTROLES", scaledRect(122, 488, 400, 24), colorRGB(224, 182, 98), false);
++	drawTextLeft("Toque, setas, Enter e Escape", scaledRect(122, 512, 600, 24), colorRGB(196, 180, 146), false);
++	drawTextLeft("IDIOMA", scaledRect(122, 540, 400, 24), colorRGB(224, 182, 98), false);
++	drawTextLeft("Jogo e legendas: Português (Brasil)", scaledRect(122, 564, 700, 24), colorRGB(196, 180, 146), false);
++
++	if (!_notice.empty())
++		drawTextCentered(_notice, scaledRect(122, 656, 780, 22), colorRGB(255, 208, 120), false);
++}
++
++void TheDigLauncherDialog::drawCreditsScreen() {
++	_panel = scaledRect(172, 84, 680, 612);
++	drawPanel(_panel);
++
++	drawTextCentered("CRÉDITOS", scaledRect(192, 98, 640, 44), colorRGB(255, 214, 126), true);
++	drawTextCentered("THE DIG", scaledRect(192, 150, 640, 40), colorRGB(244, 224, 166), true);
++
++	static const char *const kLines[] = {
++		"Jogo original: LucasArts (1995)",
++		"Design e roteiro:",
++		"Sean Clark, Brian Moriarty e Orson Scott Card",
++		"Trilha sonora: Michael Land",
++		"",
++		"Engine: ScummVM (scummvm.org)",
++		"Software livre mantido por sua comunidade",
++		"",
++		"Launcher, tema e interface deste aplicativo:",
++		"Projeto TheDig-iOS - dedicado ao The Dig no iPad",
++		"Versão em português (Brasil) instalada neste dispositivo",
++		"",
++		"Obrigado por jogar!"
++	};
++
++	int y = 202;
++	for (uint i = 0; i < ARRAYSIZE(kLines); ++i) {
++		if (kLines[i][0] == '\0') {
++			y += 16;
++			continue;
++		}
++		drawTextCentered(kLines[i], scaledRect(192, y, 640, 26), colorRGB(210, 196, 164), false);
++		y += 28;
++	}
++}
++
++void TheDigLauncherDialog::drawItems() {
++	for (int i = 0; i < (int)_items.size(); ++i) {
++		const Item &it = _items[i];
++		if (it.rect.width() <= 0 || it.rect.height() <= 0)
++			continue;
++		const bool focused = (i == _focus);
++		const bool pressed = (i == _pressed);
++
++		switch (it.kind) {
++		case kItemButton:
++			drawButtonItem(it, focused, pressed);
++			break;
++		case kItemSave:
++			drawSaveItem(it, focused, pressed);
++			break;
++		case kItemToggle:
++		case kItemSlider:
++		case kItemCycler:
++			drawRowItem(it, focused, pressed);
++			break;
++		}
++	}
++}
++
++void TheDigLauncherDialog::drawButtonItem(const Item &item, bool focused, bool pressed) {
++	byte fillR = 21, fillG = 25, fillB = 46;
++	byte borderR = 104, borderG = 84, borderB = 44;
++	byte textR = 232, textG = 220, textB = 186;
++
++	if (!item.enabled) {
++		fillR = 22; fillG = 22; fillB = 30;
++		borderR = 64; borderG = 58; borderB = 46;
++		textR = 110; textG = 104; textB = 92;
++	} else if (pressed) {
++		fillR = 150; fillG = 90; fillB = 26;
++		borderR = 255; borderG = 228; borderB = 148;
++		textR = 255; textG = 250; textB = 232;
++	} else if (focused) {
++		fillR = 82; fillG = 50; fillB = 18;
++		borderR = 255; borderG = 204; borderB = 96;
++		textR = 255; textG = 240; textB = 194;
++	}
++
++	fillRect(item.rect, colorRGB(fillR, fillG, fillB));
++
++	// Brilho superior sutil (relevo)
++	if (item.enabled) {
++		const int inner = MAX(2, (int)(2 * _scale));
++		fillRect(Common::Rect(item.rect.left + inner, item.rect.top + inner, item.rect.right - inner, item.rect.top + inner + 1),
++		         colorRGB(MIN(255, fillR + 48), MIN(255, fillG + 40), MIN(255, fillB + 30)));
++	}
++
++	frameRect(item.rect, colorRGB(borderR, borderG, borderB), 2);
++
++	if (focused && !pressed && item.enabled) {
++		Common::Rect inner(item.rect.left + 4, item.rect.top + 4, item.rect.right - 4, item.rect.bottom - 4);
++		frameRect(inner, colorRGB(180, 130, 52), 1);
++		drawDiamond(item.rect.left + 22, (item.rect.top + item.rect.bottom) / 2, 7, colorRGB(255, 208, 96));
++	}
++
++	drawTextCentered(item.label, item.rect, colorRGB(textR, textG, textB), item.big);
++}
++
++void TheDigLauncherDialog::drawSaveItem(const Item &item, bool focused, bool pressed) {
++	const uint32 fill = focused ? colorRGB(48, 34, 18) : colorRGB(17, 20, 38);
++	fillRect(item.rect, fill);
++	if (focused)
++		frameRect(item.rect, colorRGB(240, 188, 86), 2);
++	else
++		frameRect(item.rect, colorRGB(58, 52, 40), 1);
++
++	const int pad = MAX(6, (int)(10 * _scale));
++	Common::String slotText = (item.slot == 0) ? Common::String("AUTO") : Common::String::format("%d", item.slot);
++
++	Common::Rect slotRect(item.rect.left + pad, item.rect.top, item.rect.left + (int)(item.rect.width() * 0.14f), item.rect.bottom);
++	Common::Rect descRect(item.rect.left + (int)(item.rect.width() * 0.15f), item.rect.top, item.rect.right - (int)(item.rect.width() * 0.33f), item.rect.bottom);
++	Common::Rect valRect(item.rect.right - (int)(item.rect.width() * 0.32f), item.rect.top, item.rect.right - pad, item.rect.bottom);
++
++	drawTextLeft(slotText, slotRect, colorRGB(255, 206, 110), false);
++	drawTextLeft(item.label, descRect, focused ? colorRGB(255, 240, 196) : colorRGB(224, 212, 184), false);
++	drawTextRight(item.value, valRect, colorRGB(176, 162, 128), false);
++}
++
++void TheDigLauncherDialog::drawRowItem(const Item &item, bool focused, bool pressed) {
++	const uint32 fill = focused ? colorRGB(46, 34, 20) : colorRGB(17, 20, 38);
++	fillRect(item.rect, fill);
++	frameRect(item.rect, focused ? colorRGB(240, 188, 86) : colorRGB(56, 50, 38), focused ? 2 : 1);
++
++	const int pad = MAX(6, (int)(12 * _scale));
++	Common::Rect labelRect(item.rect.left + pad, item.rect.top, item.rect.left + (int)(item.rect.width() * 0.48f), item.rect.bottom);
++	drawTextLeft(item.label, labelRect, focused ? colorRGB(255, 238, 190) : colorRGB(214, 200, 164), false);
++
++	if (item.kind == kItemToggle) {
++		bool on = false;
++		if (item.id == kCmdOptSubtitles)
++			on = _optSubtitles;
++		else if (item.id == kCmdOptFilter)
++			on = _optFilter;
++		else
++			on = _optAspect;
++
++		const int boxSize = MAX(16, (int)(22 * _scale));
++		const int boxTop = item.rect.top + (item.rect.height() - boxSize) / 2;
++		Common::Rect box(item.rect.right - pad - boxSize, boxTop, item.rect.right - pad, boxTop + boxSize);
++		fillRect(box, colorRGB(10, 12, 22));
++		frameRect(box, colorRGB(190, 150, 70), 2);
++		if (on) {
++			Common::Rect dot(box.left + 5, box.top + 5, box.right - 5, box.bottom - 5);
++			fillRect(dot, colorRGB(255, 206, 96));
++		}
++
++		Common::Rect valRect(item.rect.left + (int)(item.rect.width() * 0.50f), item.rect.top, box.left - 10, item.rect.bottom);
++		drawTextRight(on ? "Ligado" : "Desligado", valRect, on ? colorRGB(240, 214, 140) : colorRGB(166, 158, 140), false);
++		return;
++	}
++
++	// Slider (- valor +) e ciclador (< valor >)
++	Common::String value;
++	if (item.kind == kItemSlider) {
++		int level = 0;
++		if (item.id == kCmdOptMusic)
++			level = _musicLevel;
++		else if (item.id == kCmdOptSfx)
++			level = _sfxLevel;
++		else
++			level = _speechLevel;
++		value = Common::String::format("%d/10", level);
++	} else {
++		value = (_gfxModeIndex >= 0 && _gfxModeIndex < (int)_gfxModeDescs.size())
++		            ? _gfxModeDescs[_gfxModeIndex]
++		            : Common::String("Normal");
++	}
++
++	const bool minusDown = pressed && _pressedZone == 1;
++	const bool plusDown = pressed && _pressedZone == 2;
++
++	fillRect(item.minusRect, minusDown ? colorRGB(140, 86, 26) : colorRGB(20, 18, 30));
++	frameRect(item.minusRect, colorRGB(150, 116, 54), 1);
++	fillRect(item.plusRect, plusDown ? colorRGB(140, 86, 26) : colorRGB(20, 18, 30));
++	frameRect(item.plusRect, colorRGB(150, 116, 54), 1);
++
++	drawTextCentered(item.kind == kItemSlider ? "-" : "<", item.minusRect, colorRGB(244, 214, 130), false);
++	drawTextCentered(item.kind == kItemSlider ? "+" : ">", item.plusRect, colorRGB(244, 214, 130), false);
++
++	Common::Rect valRect(item.rect.left + (int)(item.rect.width() * 0.42f), item.rect.top, item.minusRect.left - 8, item.rect.bottom);
++	drawTextRight(value, valRect, colorRGB(240, 226, 186), false);
++}
++
 +} // End of namespace GUI
-\ Nenhum caractere de nova linha no final do arquivo
 --- /dev/null
-+++ b/gui/thedig-launcher.h	2026-12-18 12:13:57.963392929 -0300
-@@ -0,0 +1,80 @@
++++ b/gui/thedig-launcher.h
+@@ -0,0 +1,234 @@
 +/* ScummVM - Graphic Adventure Engine
 + *
 + * ScummVM is the legal property of its developers, whose names
@@ -542,228 +1656,290 @@ Os arquivos binários base/scummvm-2.1.0/dists/networking/wwwroot.zip e new/scum
 +#ifndef GUI_THEDIG_LAUNCHER_H
 +#define GUI_THEDIG_LAUNCHER_H
 +
++#include "common/array.h"
++#include "common/rect.h"
++#include "common/str.h"
++
++#include "graphics/surface.h"
++
 +#include "gui/dialog.h"
 +
 +namespace GUI {
 +
-+class ButtonWidget;
-+class CheckboxWidget;
-+class RadiobuttonGroup;
-+class RadiobuttonWidget;
-+class SaveLoadChooser;
-+class StaticTextWidget;
-+
 +/**
 + * Launcher dedicado do The Dig para o app iOS.
 + *
-+ * Evita o launcher generico do ScummVM: permite iniciar o jogo,
-+ * carregar/gerenciar saves, alternar legendas e escolher entre
-+ * "Graficos originais" e "Graficos melhorados".
++ * Nao e o launcher generico do ScummVM: nao mostra a lista de jogos nem
++ * exige cadastro de targets. O app abre direto neste dialogo, desenhado
++ * por conta propria (fundo do jogo + painel escuro com bordas douradas),
++ * com as opcoes:
++ *  - NOVO JOGO: inicia o jogo do zero;
++ *  - CONTINUAR: carrega o save mais recente valido;
++ *  - CARREGAR JOGO: lista propria de saves (slot, descricao, data);
++ *  - OPCOES: tela propria (Audio, Graficos, Controles, Idioma);
++ *  - CREDITOS: tela propria;
++ *  - SAIR: encerra o aplicativo (com confirmacao no segundo toque).
++ *
++ * Aceita toque (ativacao somente se pressionar e soltar no mesmo item)
++ * e teclado (setas, Enter/Espaco, Escape).
 + */
 +class TheDigLauncherDialog : public Dialog {
 +public:
 +	TheDigLauncherDialog();
 +	virtual ~TheDigLauncherDialog();
 +
-+	virtual void handleCommand(CommandSender *sender, uint32 cmd, uint32 data);
 +	virtual void reflowLayout();
++	virtual void handleKeyDown(Common::KeyState state);
++	virtual void handleKeyUp(Common::KeyState state);
++	virtual void handleMouseDown(int x, int y, int button, int clickCount);
++	virtual void handleMouseUp(int x, int y, int button, int clickCount);
++	virtual void handleMouseMoved(int x, int y, int button);
 +
 +protected:
 +	virtual void open();
 +	virtual void close();
++	virtual void drawDialog(DrawLayer layerToDraw);
 +
 +private:
-+	void build();
-+	bool ensureTarget();
-+	void loadSettings();
-+	void applySettings(bool flush);
-+	void refreshHint();
++	enum Screen {
++		kScreenMain,
++		kScreenLoad,
++		kScreenOptions,
++		kScreenCredits
++	};
++
++	enum ItemKind {
++		kItemButton,
++		kItemSave,
++		kItemToggle,
++		kItemSlider,
++		kItemCycler
++	};
++
++	struct Item {
++		ItemKind kind;
++		Common::Rect rect;
++		Common::Rect minusRect;
++		Common::Rect plusRect;
++		int id;
++		int slot;
++		Common::String label;
++		Common::String value;
++		bool enabled;
++		bool big;
++
++		Item() : kind(kItemButton), id(0), slot(-1), enabled(true), big(false) {}
++	};
++
++	struct SaveEntry {
++		int slot;
++		Common::String description;
++		Common::String date;
++		Common::String time;
++
++		SaveEntry() : slot(-1) {}
++	};
++
++	enum Command {
++		kCmdNewGame = 100,
++		kCmdContinue,
++		kCmdLoad,
++		kCmdOptions,
++		kCmdCredits,
++		kCmdQuit,
++		kCmdBack = 200,
++		kCmdScrollUp = 210,
++		kCmdScrollDown,
++		kCmdOptMusic = 300,
++		kCmdOptSfx,
++		kCmdOptSpeech,
++		kCmdOptSubtitles,
++		kCmdOptGfxMode,
++		kCmdOptFilter,
++		kCmdOptAspect,
++		kCmdRestore = 320,
++		kCmdCancel,
++		kCmdApply
++	};
++
++	// Configuracao do dominio do jogo
++	void ensureTarget();
 +	bool checkGameData();
 +	void startGame();
-+	void loadGame();
++	void loadSlot(int slot);
++	void loadMostRecent();
++	void openLoadScreen();
++	void openOptionsScreen();
++	void applyPendingOptions();
++	void applyGraphicsToSystem();
++	void resetPendingOptions();
++	void loadPendingOptions();
++	void reloadSaves();
 +
-+	ButtonWidget *_startButton;
-+	ButtonWidget *_loadButton;
-+	ButtonWidget *_quitButton;
-+	CheckboxWidget *_subtitlesCheckbox;
-+	RadiobuttonGroup *_graphicsGroup;
-+	RadiobuttonWidget *_graphicsOriginal;
-+	RadiobuttonWidget *_graphicsEnhanced;
-+	StaticTextWidget *_hintText;
-+	SaveLoadChooser *_loadDialog;
-+	bool _initializing;
++	// Navegacao e estado
++	void setScreen(Screen screen);
++	void setNotice(const Common::String &msg);
++	void reconfigure();
++	void rebuildItems();
++	void focusItem(int index);
++	int nextEnabled(int from, int direction) const;
++	int itemAt(int x, int y) const;
++	int subZoneAt(const Item &item, int x, int y) const;
++	void activateItem(int index, int zone);
++	void adjustPendingVolume(int &level, int delta);
++	void cyclePendingGfxMode(int delta);
++	void requestRedraw();
++
++	// Desenho
++	void createSurfaces();
++	void buildBackground();
++	void drawBackgroundToCanvas();
++	void drawPanel(const Common::Rect &panel);
++	void drawMainScreen();
++	void drawLoadScreen();
++	void drawOptionsScreen();
++	void drawCreditsScreen();
++	void drawItems();
++	void drawButtonItem(const Item &item, bool focused, bool pressed);
++	void drawSaveItem(const Item &item, bool focused, bool pressed);
++	void drawRowItem(const Item &item, bool focused, bool pressed);
++	void drawTextCentered(const Common::String &text, const Common::Rect &r, uint32 color, bool big);
++	void drawTextLeft(const Common::String &text, const Common::Rect &r, uint32 color, bool big);
++	void drawTextRight(const Common::String &text, const Common::Rect &r, uint32 color, bool big);
++	void drawDiamond(int cx, int cy, int radius, uint32 color);
++	void drawTriangle(int cx, int cy, int size, bool up, uint32 color);
++	void fillRect(const Common::Rect &r, uint32 color);
++	void frameRect(const Common::Rect &r, uint32 color, int thickness);
++	uint32 colorRGB(byte r, byte g, byte b) const;
++	bool isPointIn(const Common::Rect &r, int x, int y) const;
++
++	// Geometria (espaco de desenho 1024x768 escalado para o overlay)
++	int sx(int x) const;
++	int sy(int y) const;
++	Common::Rect scaledRect(int x, int y, int w, int h) const;
++
++	// Estado
++	Screen _screen;
++	int _focus;
++	int _pressed;
++	int _pressedZone;
++	int _hover;
++	bool _quitArmed;
++	bool _dataOk;
++	Common::String _notice;
++
++	// Saves
++	Common::Array<SaveEntry> _saves;
++	int _loadScroll;
++	int _savesScrollableRows;
++	Common::Rect _scrollUpRect;
++	Common::Rect _scrollDownRect;
++	bool _scrollPressed;
++	int _scrollPressedDir;
++
++	// Opcoes em edicao (aplicadas somente em APLICAR)
++	int _musicLevel;
++	int _sfxLevel;
++	int _speechLevel;
++	bool _optSubtitles;
++	bool _optFilter;
++	bool _optAspect;
++	int _gfxModeIndex;
++	Common::Array<Common::String> _gfxModeNames;
++	Common::Array<Common::String> _gfxModeDescs;
++
++	// Layout e desenho
++	Common::Array<Item> _items;
++	Common::Rect _panel;
++
++	Graphics::Surface _canvas;
++	Graphics::Surface _background;
++	int _canvasW;
++	int _canvasH;
++	float _scale;
++	int _offX;
++	int _offY;
++	bool _surfacesReady;
 +};
 +
 +} // End of namespace GUI
 +
 +#endif
---- a/gui/themes/scummclassic/classic_layout_lowres.stx	2019-10-04 18:41:31.000000000 -0300
-+++ b/gui/themes/scummclassic/classic_layout_lowres.stx	2026-12-18 12:15:07.642869345 -0300
-@@ -174,6 +174,48 @@
- 		</layout>
- 	</dialog>
+--- a/gui/ThemeEngine.h
++++ b/gui/ThemeEngine.h
+@@ -132,6 +132,8 @@
+ 	kTextDataNormalFont,
+ 	kTextDataTooltip,
+ 	kTextDataConsole,
++	kTextDataTheDig,
++	kTextDataTheDigSmall,
+ 	kTextDataMAX
+ };
  
-+	<dialog name = 'TheDigLauncher' overlays = 'screen'>
-+		<layout type = 'vertical' center = 'true' padding = '8, 8, 4, 8' spacing = '4'>
-+			<widget name = 'Title'
-+					height = 'Globals.Line.Height'
-+					textalign = 'center'
-+			/>
-+			<widget name = 'Subtitle'
-+					height = 'Globals.Line.Height'
-+					textalign = 'center'
-+			/>
-+			<space size = '8' />
-+			<widget name = 'StartButton'
-+					height = 'Globals.Button.Height'
-+			/>
-+			<widget name = 'LoadButton'
-+					height = 'Globals.Button.Height'
-+			/>
-+			<space size = '8' />
-+			<widget name = 'GraphicsLabel'
-+					height = 'Globals.Line.Height'
-+			/>
-+			<widget name = 'GraphicsOriginal'
-+					height = 'Globals.Line.Height'
-+			/>
-+			<widget name = 'GraphicsEnhanced'
-+					height = 'Globals.Line.Height'
-+			/>
-+			<widget name = 'SubtitlesCheckbox'
-+					height = 'Globals.Line.Height'
-+			/>
-+			<space size = '8' />
-+			<widget name = 'Hint'
-+					height = 'Globals.Line.Height'
-+					textalign = 'center'
-+			/>
-+			<space size = '8' />
-+			<widget name = 'QuitButton'
-+					height = 'Globals.Button.Height'
-+			/>
-+		</layout>
-+	</dialog>
-+
- 	<dialog name = 'Browser' overlays = 'screen' inset = '8' shading = 'dim'>
- 		<layout type = 'vertical' padding = '8, 8, 0, 4'>
- 			<widget name = 'Headline'
---- a/gui/themes/scummclassic/classic_layout.stx	2019-10-04 18:41:31.000000000 -0300
-+++ b/gui/themes/scummclassic/classic_layout.stx	2026-12-18 12:15:07.642522654 -0300
-@@ -177,6 +177,58 @@
- 		</layout>
- 	</dialog>
+@@ -222,6 +224,8 @@
+ 		kFontStyleFixedItalic = 5,  ///< Fixed size italic font.
+ 		kFontStyleTooltip = 6,      ///< Tiny console font
+ 		kFontStyleConsole = 7,      ///< Debug console font
++		kFontStyleTheDig = 8,       ///< Fonte grande do launcher do The Dig
++		kFontStyleTheDigSmall = 9,  ///< Fonte pequena do launcher do The Dig
+ 		kFontStyleMax
+ 	};
  
-+	<dialog name = 'TheDigLauncher' overlays = 'screen'>
-+		<layout type = 'vertical' center = 'true' padding = '24, 24, 16, 24' spacing = '8'>
-+			<widget name = 'Title'
-+					width = '400'
-+					height = '40'
-+					textalign = 'center'
-+			/>
-+			<widget name = 'Subtitle'
-+					width = '400'
-+					height = 'Globals.Line.Height'
-+					textalign = 'center'
-+			/>
-+			<space size = '16' />
-+			<widget name = 'StartButton'
-+					width = '400'
-+					height = '44'
-+			/>
-+			<widget name = 'LoadButton'
-+					width = '400'
-+					height = '44'
-+			/>
-+			<space size = '16' />
-+			<widget name = 'GraphicsLabel'
-+					width = '400'
-+					height = 'Globals.Line.Height'
-+			/>
-+			<widget name = 'GraphicsOriginal'
-+					width = '400'
-+					height = 'Globals.Line.Height'
-+			/>
-+			<widget name = 'GraphicsEnhanced'
-+					width = '400'
-+					height = 'Globals.Line.Height'
-+			/>
-+			<widget name = 'SubtitlesCheckbox'
-+					width = '400'
-+					height = 'Globals.Line.Height'
-+			/>
-+			<space size = '16' />
-+			<widget name = 'Hint'
-+					width = '600'
-+					height = 'Globals.Line.Height'
-+					textalign = 'center'
-+			/>
-+			<space size = '16' />
-+			<widget name = 'QuitButton'
-+					width = '200'
-+					height = '40'
-+			/>
-+		</layout>
-+	</dialog>
-+
- 	<dialog name = 'Browser' overlays = 'Dialog.Launcher.GameList' shading = 'dim'>
- 		<layout type = 'vertical' padding = '8, 8, 8, 8'>
- 			<widget name = 'Headline'
-Os arquivos binários base/scummvm-2.1.0/gui/themes/scummclassic.zip e new/scummvm-2.1.0/gui/themes/scummclassic.zip são diferentes
---- a/gui/themes/scummmodern/scummmodern_layout_lowres.stx	2019-10-04 18:41:31.000000000 -0300
-+++ b/gui/themes/scummmodern/scummmodern_layout_lowres.stx	2026-12-18 12:15:07.642127034 -0300
-@@ -172,6 +172,48 @@
- 		</layout>
- 	</dialog>
+@@ -361,6 +365,10 @@
+ 			return kTextDataTooltip;
+ 		if (font == kFontStyleConsole)
+ 			return kTextDataConsole;
++		if (font == kFontStyleTheDig)
++			return kTextDataTheDig;
++		if (font == kFontStyleTheDigSmall)
++			return kTextDataTheDigSmall;
+ 		return kTextDataDefault;
+ 	}
  
-+	<dialog name = 'TheDigLauncher' overlays = 'screen'>
-+		<layout type = 'vertical' center = 'true' padding = '8, 8, 4, 8' spacing = '4'>
-+			<widget name = 'Title'
-+					height = 'Globals.Line.Height'
-+					textalign = 'center'
-+			/>
-+			<widget name = 'Subtitle'
-+					height = 'Globals.Line.Height'
-+					textalign = 'center'
-+			/>
-+			<space size = '8' />
-+			<widget name = 'StartButton'
-+					height = 'Globals.Button.Height'
-+			/>
-+			<widget name = 'LoadButton'
-+					height = 'Globals.Button.Height'
-+			/>
-+			<space size = '8' />
-+			<widget name = 'GraphicsLabel'
-+					height = 'Globals.Line.Height'
-+			/>
-+			<widget name = 'GraphicsOriginal'
-+					height = 'Globals.Line.Height'
-+			/>
-+			<widget name = 'GraphicsEnhanced'
-+					height = 'Globals.Line.Height'
-+			/>
-+			<widget name = 'SubtitlesCheckbox'
-+					height = 'Globals.Line.Height'
-+			/>
-+			<space size = '8' />
-+			<widget name = 'Hint'
-+					height = 'Globals.Line.Height'
-+					textalign = 'center'
-+			/>
-+			<space size = '8' />
-+			<widget name = 'QuitButton'
-+					height = 'Globals.Button.Height'
-+			/>
-+		</layout>
-+	</dialog>
+--- a/gui/ThemeParser.cpp
++++ b/gui/ThemeParser.cpp
+@@ -41,7 +41,9 @@
+ 	{ kTextDataButton,			"text_button" },
+ 	{ kTextDataNormalFont,		"text_normal" },
+ 	{ kTextDataTooltip,			"tooltip_normal" },
+-	{ kTextDataConsole,			"console" }
++	{ kTextDataConsole,			"console" },
++	{ kTextDataTheDig,			"text_thedig" },
++	{ kTextDataTheDigSmall,		"text_thedig_small" }
+ };
+ 
+ 
+--- a/gui/themes/scummclassic/classic_gfx.stx
++++ b/gui/themes/scummclassic/classic_gfx.stx
+@@ -40,6 +40,16 @@
+ 	</palette>
+ 
+ 	<fonts>
++		<font	id = 'text_thedig'
++				file = 'helvb14.bdf'
++				scalable_file = 'FreeSansBold.ttf'
++				point_size = '30'
++		/>
++		<font	id = 'text_thedig_small'
++				file = 'helvb12.bdf'
++				scalable_file = 'FreeSans.ttf'
++				point_size = '19'
++		/>
+ 		<font	id = 'text_default'
+ 				file = 'helvb12.bdf'
+ 		/>
+@@ -708,4 +718,8 @@
+ 					stroke = '0'
+ 		/>
+ 	</drawdata>
 +
- 	<dialog name = 'Browser' overlays = 'screen' inset = '8' shading = 'dim'>
- 		<layout type = 'vertical' padding = '8, 8, 0, 4'>
- 			<widget name = 'Headline'
---- a/gui/themes/scummmodern/scummmodern_layout.stx	2019-10-04 18:41:31.000000000 -0300
-+++ b/gui/themes/scummmodern/scummmodern_layout.stx	2026-12-18 12:15:07.641705454 -0300
-@@ -191,6 +191,58 @@
++	<bitmaps>
++		<bitmap filename = 'thedig_bg.png'/>
++	</bitmaps>
+ </render_info>
+--- a/gui/themes/scummclassic/classic_layout.stx
++++ b/gui/themes/scummclassic/classic_layout.stx
+@@ -177,6 +177,50 @@
  		</layout>
  	</dialog>
  
@@ -784,26 +1960,18 @@ Os arquivos binários base/scummvm-2.1.0/gui/themes/scummclassic.zip e new/scumm
 +					width = '400'
 +					height = '44'
 +			/>
++			<widget name = 'ContinueButton'
++					width = '400'
++					height = '44'
++			/>
 +			<widget name = 'LoadButton'
 +					width = '400'
 +					height = '44'
 +			/>
-+			<space size = '16' />
-+			<widget name = 'GraphicsLabel'
++			<space size = '8' />
++			<widget name = 'OptionsButton'
 +					width = '400'
-+					height = 'Globals.Line.Height'
-+			/>
-+			<widget name = 'GraphicsOriginal'
-+					width = '400'
-+					height = 'Globals.Line.Height'
-+			/>
-+			<widget name = 'GraphicsEnhanced'
-+					width = '400'
-+					height = 'Globals.Line.Height'
-+			/>
-+			<widget name = 'SubtitlesCheckbox'
-+					width = '400'
-+					height = 'Globals.Line.Height'
++					height = '44'
 +			/>
 +			<space size = '16' />
 +			<widget name = 'Hint'
@@ -822,10 +1990,9 @@ Os arquivos binários base/scummvm-2.1.0/gui/themes/scummclassic.zip e new/scumm
  	<dialog name = 'Browser' overlays = 'Dialog.Launcher.GameList' shading = 'dim'>
  		<layout type = 'vertical' padding = '8, 8, 8, 8'>
  			<widget name = 'Headline'
-Os arquivos binários base/scummvm-2.1.0/gui/themes/scummmodern.zip e new/scummvm-2.1.0/gui/themes/scummmodern.zip são diferentes
---- a/gui/themes/scummremastered/remastered_layout_lowres.stx	2019-10-04 18:41:31.000000000 -0300
-+++ b/gui/themes/scummremastered/remastered_layout_lowres.stx	2026-12-18 12:15:07.641286243 -0300
-@@ -172,6 +172,48 @@
+--- a/gui/themes/scummclassic/classic_layout_lowres.stx
++++ b/gui/themes/scummclassic/classic_layout_lowres.stx
+@@ -174,6 +174,42 @@
  		</layout>
  	</dialog>
  
@@ -843,21 +2010,15 @@ Os arquivos binários base/scummvm-2.1.0/gui/themes/scummmodern.zip e new/scummv
 +			<widget name = 'StartButton'
 +					height = 'Globals.Button.Height'
 +			/>
++			<widget name = 'ContinueButton'
++					height = 'Globals.Button.Height'
++			/>
 +			<widget name = 'LoadButton'
 +					height = 'Globals.Button.Height'
 +			/>
-+			<space size = '8' />
-+			<widget name = 'GraphicsLabel'
-+					height = 'Globals.Line.Height'
-+			/>
-+			<widget name = 'GraphicsOriginal'
-+					height = 'Globals.Line.Height'
-+			/>
-+			<widget name = 'GraphicsEnhanced'
-+					height = 'Globals.Line.Height'
-+			/>
-+			<widget name = 'SubtitlesCheckbox'
-+					height = 'Globals.Line.Height'
++			<space size = '4' />
++			<widget name = 'OptionsButton'
++					height = 'Globals.Button.Height'
 +			/>
 +			<space size = '8' />
 +			<widget name = 'Hint'
@@ -874,9 +2035,32 @@ Os arquivos binários base/scummvm-2.1.0/gui/themes/scummmodern.zip e new/scummv
  	<dialog name = 'Browser' overlays = 'screen' inset = '8' shading = 'dim'>
  		<layout type = 'vertical' padding = '8, 8, 0, 4'>
  			<widget name = 'Headline'
---- a/gui/themes/scummremastered/remastered_layout.stx	2019-10-04 18:41:31.000000000 -0300
-+++ b/gui/themes/scummremastered/remastered_layout.stx	2026-12-18 12:15:07.640730023 -0300
-@@ -191,6 +191,58 @@
+--- a/gui/themes/scummmodern/scummmodern_gfx.stx
++++ b/gui/themes/scummmodern/scummmodern_gfx.stx
+@@ -119,9 +119,20 @@
+ 		<bitmap filename = 'editbtn_small.bmp'/>
+ 		<bitmap filename = 'switchbtn_small.bmp'/>
+ 		<bitmap filename = 'fastreplay_small.bmp'/>
++		<bitmap filename = 'thedig_bg.png'/>
+ 	</bitmaps>
+ 
+ 	<fonts>
++		<font	id = 'text_thedig'
++				file = 'helvb14.bdf'
++				scalable_file = 'FreeSansBold.ttf'
++				point_size = '30'
++		/>
++		<font	id = 'text_thedig_small'
++				file = 'helvb12.bdf'
++				scalable_file = 'FreeSans.ttf'
++				point_size = '19'
++		/>
+ 		<font	id = 'text_default'
+ 				file = 'helvb12.bdf'
+ 				scalable_file = 'FreeSansBold.ttf'
+--- a/gui/themes/scummmodern/scummmodern_layout.stx
++++ b/gui/themes/scummmodern/scummmodern_layout.stx
+@@ -191,6 +191,50 @@
  		</layout>
  	</dialog>
  
@@ -897,26 +2081,18 @@ Os arquivos binários base/scummvm-2.1.0/gui/themes/scummmodern.zip e new/scummv
 +					width = '400'
 +					height = '44'
 +			/>
++			<widget name = 'ContinueButton'
++					width = '400'
++					height = '44'
++			/>
 +			<widget name = 'LoadButton'
 +					width = '400'
 +					height = '44'
 +			/>
-+			<space size = '16' />
-+			<widget name = 'GraphicsLabel'
++			<space size = '8' />
++			<widget name = 'OptionsButton'
 +					width = '400'
-+					height = 'Globals.Line.Height'
-+			/>
-+			<widget name = 'GraphicsOriginal'
-+					width = '400'
-+					height = 'Globals.Line.Height'
-+			/>
-+			<widget name = 'GraphicsEnhanced'
-+					width = '400'
-+					height = 'Globals.Line.Height'
-+			/>
-+			<widget name = 'SubtitlesCheckbox'
-+					width = '400'
-+					height = 'Globals.Line.Height'
++					height = '44'
 +			/>
 +			<space size = '16' />
 +			<widget name = 'Hint'
@@ -935,4 +2111,169 @@ Os arquivos binários base/scummvm-2.1.0/gui/themes/scummmodern.zip e new/scummv
  	<dialog name = 'Browser' overlays = 'Dialog.Launcher.GameList' shading = 'dim'>
  		<layout type = 'vertical' padding = '8, 8, 8, 8'>
  			<widget name = 'Headline'
-Os arquivos binários base/scummvm-2.1.0/gui/themes/scummremastered.zip e new/scummvm-2.1.0/gui/themes/scummremastered.zip são diferentes
+--- a/gui/themes/scummmodern/scummmodern_layout_lowres.stx
++++ b/gui/themes/scummmodern/scummmodern_layout_lowres.stx
+@@ -172,6 +172,42 @@
+ 		</layout>
+ 	</dialog>
+ 
++	<dialog name = 'TheDigLauncher' overlays = 'screen'>
++		<layout type = 'vertical' center = 'true' padding = '8, 8, 4, 8' spacing = '4'>
++			<widget name = 'Title'
++					height = 'Globals.Line.Height'
++					textalign = 'center'
++			/>
++			<widget name = 'Subtitle'
++					height = 'Globals.Line.Height'
++					textalign = 'center'
++			/>
++			<space size = '8' />
++			<widget name = 'StartButton'
++					height = 'Globals.Button.Height'
++			/>
++			<widget name = 'ContinueButton'
++					height = 'Globals.Button.Height'
++			/>
++			<widget name = 'LoadButton'
++					height = 'Globals.Button.Height'
++			/>
++			<space size = '4' />
++			<widget name = 'OptionsButton'
++					height = 'Globals.Button.Height'
++			/>
++			<space size = '8' />
++			<widget name = 'Hint'
++					height = 'Globals.Line.Height'
++					textalign = 'center'
++			/>
++			<space size = '8' />
++			<widget name = 'QuitButton'
++					height = 'Globals.Button.Height'
++			/>
++		</layout>
++	</dialog>
++
+ 	<dialog name = 'Browser' overlays = 'screen' inset = '8' shading = 'dim'>
+ 		<layout type = 'vertical' padding = '8, 8, 0, 4'>
+ 			<widget name = 'Headline'
+--- a/gui/themes/scummremastered/remastered_gfx.stx
++++ b/gui/themes/scummremastered/remastered_gfx.stx
+@@ -120,9 +120,20 @@
+ 		<bitmap filename = 'editbtn_small.bmp'/>
+ 		<bitmap filename = 'switchbtn_small.bmp'/>
+ 		<bitmap filename = 'fastreplay_small.bmp'/>
++		<bitmap filename = 'thedig_bg.png'/>
+ 	</bitmaps>
+ 
+ 	<fonts>
++		<font	id = 'text_thedig'
++				file = 'helvb14.bdf'
++				scalable_file = 'FreeSansBold.ttf'
++				point_size = '30'
++		/>
++		<font	id = 'text_thedig_small'
++				file = 'helvb12.bdf'
++				scalable_file = 'FreeSans.ttf'
++				point_size = '19'
++		/>
+ 		<font	id = 'text_default'
+ 				file = 'helvb12.bdf'
+ 				scalable_file = 'FreeSansBold.ttf'
+--- a/gui/themes/scummremastered/remastered_layout.stx
++++ b/gui/themes/scummremastered/remastered_layout.stx
+@@ -191,6 +191,50 @@
+ 		</layout>
+ 	</dialog>
+ 
++	<dialog name = 'TheDigLauncher' overlays = 'screen'>
++		<layout type = 'vertical' center = 'true' padding = '24, 24, 16, 24' spacing = '8'>
++			<widget name = 'Title'
++					width = '400'
++					height = '40'
++					textalign = 'center'
++			/>
++			<widget name = 'Subtitle'
++					width = '400'
++					height = 'Globals.Line.Height'
++					textalign = 'center'
++			/>
++			<space size = '16' />
++			<widget name = 'StartButton'
++					width = '400'
++					height = '44'
++			/>
++			<widget name = 'ContinueButton'
++					width = '400'
++					height = '44'
++			/>
++			<widget name = 'LoadButton'
++					width = '400'
++					height = '44'
++			/>
++			<space size = '8' />
++			<widget name = 'OptionsButton'
++					width = '400'
++					height = '44'
++			/>
++			<space size = '16' />
++			<widget name = 'Hint'
++					width = '600'
++					height = 'Globals.Line.Height'
++					textalign = 'center'
++			/>
++			<space size = '16' />
++			<widget name = 'QuitButton'
++					width = '200'
++					height = '40'
++			/>
++		</layout>
++	</dialog>
++
+ 	<dialog name = 'Browser' overlays = 'Dialog.Launcher.GameList' shading = 'dim'>
+ 		<layout type = 'vertical' padding = '8, 8, 8, 8'>
+ 			<widget name = 'Headline'
+--- a/gui/themes/scummremastered/remastered_layout_lowres.stx
++++ b/gui/themes/scummremastered/remastered_layout_lowres.stx
+@@ -172,6 +172,42 @@
+ 		</layout>
+ 	</dialog>
+ 
++	<dialog name = 'TheDigLauncher' overlays = 'screen'>
++		<layout type = 'vertical' center = 'true' padding = '8, 8, 4, 8' spacing = '4'>
++			<widget name = 'Title'
++					height = 'Globals.Line.Height'
++					textalign = 'center'
++			/>
++			<widget name = 'Subtitle'
++					height = 'Globals.Line.Height'
++					textalign = 'center'
++			/>
++			<space size = '8' />
++			<widget name = 'StartButton'
++					height = 'Globals.Button.Height'
++			/>
++			<widget name = 'ContinueButton'
++					height = 'Globals.Button.Height'
++			/>
++			<widget name = 'LoadButton'
++					height = 'Globals.Button.Height'
++			/>
++			<space size = '4' />
++			<widget name = 'OptionsButton'
++					height = 'Globals.Button.Height'
++			/>
++			<space size = '8' />
++			<widget name = 'Hint'
++					height = 'Globals.Line.Height'
++					textalign = 'center'
++			/>
++			<space size = '8' />
++			<widget name = 'QuitButton'
++					height = 'Globals.Button.Height'
++			/>
++		</layout>
++	</dialog>
++
+ 	<dialog name = 'Browser' overlays = 'screen' inset = '8' shading = 'dim'>
+ 		<layout type = 'vertical' padding = '8, 8, 0, 4'>
+ 			<widget name = 'Headline'

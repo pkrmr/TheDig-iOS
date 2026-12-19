@@ -10,6 +10,7 @@ OUT="$ROOT/out"
 SDK="$HOME/Projetos/Balatro-iOS/native/toolchain/theos-sdks/iPhoneOS9.3.sdk"
 TARBALL="$ROOT/src/scummvm-2.1.0.tar.gz"
 TARBALL_SHA="e5bd10b19d048fbaee17c58fef261528b1a910039583d3705c5ac7ef3164c1f8"
+STEAM_ICON_URL="https://images.steamusercontent.com/ugc/2024967094994744912/F7A0350A15D23BFD8E25E81C04BBDDABDBCAD2B4/"
 
 # 1) Fonte: extrai o tarball pristino se a árvore não existir
 if [ ! -d "$SRC" ]; then
@@ -36,7 +37,13 @@ for p in "$ROOT"/patches/*.patch; do
   fi
 done
 
-# 3) Zips de tema (layouts do launcher The Dig)
+# 3) Assets do launcher The Dig (fundo 1024x768 + fontes TTF) e zips de tema
+echo "Copiando assets do launcher The Dig..."
+for theme in scummremastered scummmodern scummclassic; do
+  cp "$ROOT/assets/thedig_bg.png" "$SRC/gui/themes/$theme/thedig_bg.png"
+  cp "$ROOT/assets/FreeSansBold.ttf" "$SRC/gui/themes/$theme/FreeSansBold.ttf"
+  cp "$ROOT/assets/FreeSans.ttf" "$SRC/gui/themes/$theme/FreeSans.ttf"
+done
 echo "Regenerando zips de tema..."
 (cd "$SRC/gui/themes" && \
   python3 scummtheme.py make scummremastered >/dev/null && \
@@ -50,6 +57,7 @@ if [ ! -f config.mk ]; then
   export PKG_CONFIG_PATH=
   export PKG_CONFIG_LIBDIR="$ROOT/pkgconfig"
   CXX="$ROOT/tools/clang++-ios" AR=llvm-ar RANLIB=llvm-ranlib STRIP=llvm-strip \
+  CXXFLAGS="-DTHE_DIG_APP=1" \
   "$SRC/configure" \
     --host=ios7 \
     --enable-release --disable-debug \
@@ -75,19 +83,69 @@ PATH="$ROOT/tools/toolbin:$PATH" make ios7bundle
 
 # O ios7bundle do upstream não substitui $(EXECUTABLE_NAME) (o Xcode faria isso).
 sed -i 's|\$(EXECUTABLE_NAME)|ScummVM|g' ScummVM.app/Info.plist
-python3 - "$ROOT/out/ScummVM.app" <<'PY'
-import plistlib, shutil, sys
-src = "ScummVM.app"
-dst = sys.argv[1]
-d = plistlib.load(open(src + "/Info.plist", "rb"))
-d["MinimumOSVersion"] = "7.1"
-# preserva o resto; regrava o plist no bundle de build também
-for p in (src + "/Info.plist", dst + "/Info.plist"):
-    pass
-with open(src + "/Info.plist", "wb") as f:
-    plistlib.dump(d, f, fmt=plistlib.FMT_XML, sort_keys=False)
-shutil.rmtree(dst, ignore_errors=True)
-shutil.copytree(src, dst, symlinks=True)
+
+# 4) Personalização do bundle: ícone Steam + CFBundleName = "The Dig"
+echo "Aplicando ícone personalizado e CFBundleName..."
+python3 - "$OUT/ScummVM.app" "$STEAM_ICON_URL" <<'PY'
+import plistlib, shutil, sys, os, urllib.request
+from PIL import Image
+
+src_bundle = "ScummVM.app"
+dst_bundle = sys.argv[1]
+steam_url = sys.argv[2]
+
+# 4a) Baixa o ícone Steam se não existir localmente
+icon_cache = "/tmp/steam-icon-the-dig.png"
+if not os.path.exists(icon_cache):
+    print(f"Baixando ícone Steam de {steam_url} ...")
+    urllib.request.urlretrieve(steam_url, icon_cache)
+
+# 4b) Gera todos os tamanhos de ícone necessários
+src_img = Image.open(icon_cache).convert("RGBA")
+
+icons = [
+    # iPhone/iPad universal
+    ("AppIcon29x29.png", 29, 1),
+    ("AppIcon29x29@2x.png", 29, 2),
+    ("AppIcon29x29@3x.png", 29, 3),
+    ("AppIcon40x40.png", 40, 1),
+    ("AppIcon40x40@2x.png", 40, 2),
+    ("AppIcon40x40@3x.png", 40, 3),
+    ("AppIcon60x60.png", 60, 1),
+    ("AppIcon60x60@2x.png", 60, 2),
+    ("AppIcon60x60@3x.png", 60, 3),
+    # iPad specific
+    ("AppIcon29x29~ipad.png", 29, 1),
+    ("AppIcon29x29@2x~ipad.png", 29, 2),
+    ("AppIcon40x40~ipad.png", 40, 1),
+    ("AppIcon40x40@2x~ipad.png", 40, 2),
+    ("AppIcon76x76~ipad.png", 76, 1),
+    ("AppIcon76x76@2x~ipad.png", 76, 2),
+    ("AppIcon83.5x83.5@2x~ipad.png", 83.5, 2),
+]
+
+for name, base, scale in icons:
+    size = int(base * scale)
+    img = src_img.resize((size, size), Image.LANCZOS)
+    path = os.path.join(src_bundle, name)
+    img.save(path, "PNG")
+    print(f"  {name} ({size}x{size})")
+
+# 4c) Atualiza CFBundleName no Info.plist
+for plist_path in (src_bundle + "/Info.plist", dst_bundle + "/Info.plist"):
+    if os.path.exists(plist_path):
+        d = plistlib.load(open(plist_path, "rb"))
+        d["CFBundleName"] = "The Dig"
+        d["MinimumOSVersion"] = "7.1"
+        with open(plist_path, "wb") as f:
+            plistlib.dump(d, f, fmt=plistlib.FMT_XML, sort_keys=False)
+        print(f"  CFBundleName atualizado em {plist_path}")
+
+# 4d) Copia bundle final para out/
+shutil.rmtree(dst_bundle, ignore_errors=True)
+shutil.copytree(src_bundle, dst_bundle, symlinks=True)
+print(f"Bundle final copiado para {dst_bundle}")
 PY
+
 file "$OUT/ScummVM.app/ScummVM"
 echo "Pronto: $OUT/ScummVM.app"
