@@ -6,13 +6,19 @@
 # Uso: ./tools/build-ios.sh [perfil]
 #   perfil = pasta com profile.ini, background.png e (opcional) icon.png/credits.txt
 #   padrao: profiles/thedig
+#
+# Variaveis de ambiente (para usar toolchain fora dos caminhos padrao):
+#   IOS_SDK      SDK iPhoneOS9.3.sdk
+#   CCTOOLS_LD   binario ld64 do cctools-port
+#   TAPI_LIBDIR  pasta com libtapi.so.17 (apple-libtapi)
+#   IOS_CLANG / IOS_CLANGXX  binarios clang/clang++ (padrao /usr/bin/clang++)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SRC="$ROOT/src/scummvm-2.1.0"
 BUILD="$ROOT/build"
 OUT="$ROOT/out"
-SDK="$HOME/Projetos/Balatro-iOS/native/toolchain/theos-sdks/iPhoneOS9.3.sdk"
+SDK="${IOS_SDK:-$HOME/Projetos/Balatro-iOS/native/toolchain/theos-sdks/iPhoneOS9.3.sdk}"
 TARBALL="$ROOT/src/scummvm-2.1.0.tar.gz"
 TARBALL_SHA="e5bd10b19d048fbaee17c58fef261528b1a910039583d3705c5ac7ef3164c1f8"
 PROFILE_TOOL="$ROOT/tools/profilelib.py"
@@ -58,8 +64,27 @@ if [ ! -d "$SRC" ]; then
   tar -xzf "$TARBALL" -C "$ROOT/src"
 fi
 [ -d "$SRC" ] || { echo "fonte ScummVM 2.1.0 ausente em $SRC" >&2; exit 1; }
-[ -d "$ROOT/libs/include" ] && [ -d "$ROOT/libs/lib" ] || { echo "libs ios7 ausentes em $ROOT/libs" >&2; exit 1; }
-[ -d "$SDK" ] || { echo "SDK 9.3 ausente: $SDK" >&2; exit 1; }
+[ -d "$SDK" ] || { echo "SDK 9.3 ausente: $SDK (defina IOS_SDK)" >&2; exit 1; }
+
+for tool in python3 make tar patch; do
+  command -v "$tool" >/dev/null || { echo "erro: comando ausente: $tool" >&2; exit 1; }
+done
+python3 -c 'import PIL' 2>/dev/null || { echo "erro: Python Pillow (PIL) ausente; instale python-pillow" >&2; exit 1; }
+
+# Libs estaticas armv7 do ScummVM (nao versionadas): confere o conjunto usado no link.
+missing_libs=""
+for f in \
+  include/ft2build.h include/freetype/freetype.h include/png.h include/jpeglib.h include/mad.h \
+  include/FLAC/all.h include/ogg/ogg.h include/vorbis/vorbisfile.h \
+  lib/libfreetype.a lib/libpng.a lib/libjpeg.a lib/libmad.a lib/libFLAC.a lib/libogg.a \
+  lib/libvorbis.a lib/libvorbisfile.a; do
+  [ -f "$ROOT/libs/$f" ] || missing_libs="$missing_libs $f"
+done
+if [ -n "$missing_libs" ]; then
+  echo "erro: libs ios7 ausentes em $ROOT/libs:$missing_libs" >&2
+  echo "      veja a secao 'Opcao B' do README.md" >&2
+  exit 1
+fi
 
 # 2) Patches locais (aplicados uma única vez; já aplicados são ignorados)
 for p in "$ROOT"/patches/*.patch; do

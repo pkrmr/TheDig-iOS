@@ -1,9 +1,15 @@
 #!/usr/bin/env bash
-# Clang (C/asm) para The Dig / ScummVM 2.1.0 backend ios7.
+# Clang (C/asm) para apps ScummVM 2.1.0 backend ios7 (armv7, iOS 8.4.1).
+# Caminhos podem ser trocados por variaveis de ambiente:
+#   IOS_SDK     SDK iPhoneOS9.3.sdk
+#   IOS_TOOLBIN pasta com o wrapper ld (padrao: tools/toolbin)
+#   IOS_CLANG   binario do clang C (padrao: /usr/bin/clang)
 set -euo pipefail
-SDK="$HOME/Projetos/Balatro-iOS/native/toolchain/theos-sdks/iPhoneOS9.3.sdk"
-TOOLBIN="$HOME/Projetos/TheDig-iOS/tools/toolbin"
-exec /usr/bin/clang \
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SDK="${IOS_SDK:-$HOME/Projetos/Balatro-iOS/native/toolchain/theos-sdks/iPhoneOS9.3.sdk}"
+TOOLBIN="${IOS_TOOLBIN:-$ROOT/tools/toolbin}"
+CLANG="${IOS_CLANG:-/usr/bin/clang}"
+exec "$CLANG" \
   -target armv7-apple-ios7.1 \
   -miphoneos-version-min=7.1 \
   -arch armv7 \

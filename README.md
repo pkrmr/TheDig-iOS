@@ -7,6 +7,117 @@ ScummVM é compilado localmente em Linux para `armv7`, usa o backend nativo `ios
 plano atrás de um launcher próprio. A mesma base gera launchers exclusivos para outros
 jogos ScummVM trocando apenas um perfil em `profiles/<slug>/`.
 
+## Launcher
+
+![Launcher dedicado do The Dig](profiles/thedig/background.png)
+
+Arte do launcher dedicado do The Dig (1024x768) com o menu principal.
+
+## Instalar em outro iPad
+
+Validado no **iPad 4 (armv7, iOS 8.4.1) com jailbreak**. O app não depende de um
+ScummVM instalado: o executável é o próprio ScummVM 2.1.0 com backend `ios7`,
+rodando o jogo atrás do launcher dedicado. O build é para **armv7 / iOS >= 7.1**
+(este binário não roda em aparelhos arm64 nem em iOS moderno).
+
+No iPad de destino é preciso ter jailbreak com **OpenSSH** ativo (usuário `root`;
+por padrão a senha é `alpine`), além de **`ldid`** e **`uicache`** no PATH. A
+assinatura é feita no próprio aparelho com `ldid -S` — não precisa de Mac/Xcode.
+
+### Opção A — instalar o app já compilado (release)
+
+O release [v0.4.0](https://github.com/prclskrmr/TheDig-iOS/releases/tag/v0.4.0)
+traz `ScummVM.app.tar.gz` (app do The Dig já compilado), `entitlements.plist`,
+`scummvm-ios7-libs-v2.zip` (dependências para recompilar) e `SHA256SUMS`.
+
+```bash
+git clone https://github.com/prclskrmr/TheDig-iOS.git
+cd TheDig-iOS
+mkdir -p out
+curl -fL -o /tmp/ScummVM.app.tar.gz \
+  https://github.com/prclskrmr/TheDig-iOS/releases/download/v0.4.0/ScummVM.app.tar.gz
+tar -C out -xzf /tmp/ScummVM.app.tar.gz
+
+# USB (padrão: iproxy 2222 -> 22, iPad em localhost:2222 com root/alpine)
+./tools/ipad-deploy.sh app
+
+# Dados do The Dig (não são versionados): copie a extração da ISO para gamedata/DIG/
+# (DIG.EXE, LANGUAGE.BND, DIG.LA0, DIG.LA1, *.BUN, VIDEO/, ...) e envie:
+./tools/ipad-deploy.sh data
+```
+
+Por Wi-Fi/SSH direto (sem USB/iproxy):
+
+```bash
+IPAD_HOST=192.168.1.50 IPAD_PORT=22 IPAD_USER=root IPAD_PASS=alpine \
+  ./tools/ipad-deploy.sh all
+```
+
+Ajuste `IPAD_PASS` se a senha do root no iPad for outra. O app fica em
+`/var/mobile/Applications/ScummVM.app` (link em `/Applications/ScummVM.app`) e os
+dados em `/var/mobile/Library/ScummVM/Games/TheDig/DIG/`.
+
+### Opção B — compilar do zero em outro computador Linux
+
+No host são necessários: `git`, `bash`, `make`, `tar`, `patch`, `python3` com
+**Pillow**, `clang`/`clang++` (validado com 23) e, para deploy via USB,
+`libimobiledevice` (`iproxy`, `idevice_id`) + `usbmuxd`. Além disso:
+
+1. SDK `iPhoneOS9.3.sdk` (ex.: <https://github.com/theos/sdks>).
+2. `ld64` do `cctools-port` + `libtapi` (apple-libtapi) compilados para o host.
+   Os wrappers usam por padrão os caminhos do ambiente do autor
+   (`~/Projetos/Balatro-iOS/native/toolchain/...`), mas aceitam:
+   - `IOS_SDK` — pasta do `iPhoneOS9.3.sdk`;
+   - `CCTOOLS_LD` — binário `ld` do cctools-port;
+   - `TAPI_LIBDIR` — pasta com `libtapi.so.17`;
+   - `IOS_CLANG` / `IOS_CLANGXX` — binários `clang`/`clang++` (padrão `/usr/bin/clang++`).
+3. Libs estáticas armv7 em `libs/` (`include/` + `lib/`): `libfreetype.a`,
+   `libpng.a`, `libjpeg.a`, `libmad.a`, `libFLAC.a`, `libogg.a`, `libvorbis.a`,
+   `libvorbisfile.a` e os headers correspondentes. O release anexa
+   `scummvm-ios7-libs-v2.zip`; extraia na raiz do repositório (cria `libs/`).
+
+```bash
+git clone https://github.com/prclskrmr/TheDig-iOS.git
+cd TheDig-iOS
+mkdir -p src
+curl -fL -o src/scummvm-2.1.0.tar.gz \
+  https://downloads.scummvm.org/frs/scummvm/2.1.0/scummvm-2.1.0.tar.gz
+echo "e5bd10b19d048fbaee17c58fef261528b1a910039583d3705c5ac7ef3164c1f8  src/scummvm-2.1.0.tar.gz" | sha256sum -c -
+curl -fL -o /tmp/scummvm-ios7-libs-v2.zip \
+  https://github.com/prclskrmr/TheDig-iOS/releases/download/v0.4.0/scummvm-ios7-libs-v2.zip
+unzip -q /tmp/scummvm-ios7-libs-v2.zip
+
+export IOS_SDK="$HOME/caminho/iPhoneOS9.3.sdk"
+export CCTOOLS_LD="$HOME/caminho/cctools-port/build-cctools/ld64/src/ld/ld"
+export TAPI_LIBDIR="$HOME/caminho/tapibuild/lib"
+
+./tools/build-ios.sh                  # gera out/ScummVM.app (perfil thedig)
+./tools/ipad-deploy.sh all            # envia app + dados para o iPad
+```
+
+O `build-ios.sh` extrai `src/scummvm-2.1.0/`, aplica os patches de `patches/` e
+compila; veja [Dependências](#dependências) e [Build (reproduzir)](#build-reproduzir)
+para os detalhes. O zip de libs contém também bibliotecas não usadas no link
+(curl, SDL2_net, FluidSynth, glib, ffi); só as oito listadas acima são necessárias.
+
+### Instalação manual (sem o script de deploy)
+
+Se preferir copiar os arquivos manualmente (de macOS, Windows ou Linux, via
+SSH/SCP/Filza), os passos equivalentes são:
+
+1. Envie `out/ScummVM.app` (ou o app extraído do release) para
+   `/var/mobile/Applications/ScummVM.app`, ajuste o dono
+   (`chown -R root:wheel`) e deixe o executável `ScummVM` com `chmod 755`.
+2. Copie `out/entitlements.plist` (gerado pelo perfil; contém o `bundle_id`) para
+   `/var/tmp/ScummVM.app-entitlements.plist` e rode no iPad:
+   `ldid -S/var/tmp/ScummVM.app-entitlements.plist /var/mobile/Applications/ScummVM.app/ScummVM`.
+3. Crie o link:
+   `ln -sfn /var/mobile/Applications/ScummVM.app /Applications/ScummVM.app`.
+4. Crie `/var/mobile/Library/ScummVM/Games/TheDig/DIG/` e copie para lá o conteúdo
+   de `gamedata/DIG/` (dados do The Dig). Opcionalmente, copie `out/Preferences`
+   para `/var/mobile/Library/ScummVM/Preferences` se o arquivo ainda não existir.
+5. Rode `uicache` no iPad e abra o ícone **The Dig**.
+
 ## Estado
 
 - [x] ScummVM 2.1.0 extraído em `src/scummvm-2.1.0/` (tarball oficial, não versionado no git).
@@ -249,9 +360,13 @@ Detalhes do toolchain:
   -F$SDK/System/Library/Frameworks -stdlib=libstdc++ -I$SDK/usr/include/c++/4.2.1
   -B$TOOLBIN -Wl,-undefined,dynamic_lookup`. O `dynamic_lookup` é necessário porque
   alguns `.tbd` do SDK 9.3 não exportam símbolos de libc como `_memcpy`/`_memchr`;
-  em runtime o dyld resolve via `libSystem.B`.
-- `tools/toolbin/ld`: wrapper do ld64 cctools com `LD_LIBRARY_PATH` para `libtapi.so.17`.
-- `pkgconfig/freetype2.pc`: aponta para `libs/` (evita o pkg-config achar FreeType do host).
+  em runtime o dyld resolve via `libSystem.B`. Caminhos configuráveis por `IOS_SDK`,
+  `IOS_TOOLBIN`, `IOS_CLANG` e `IOS_CLANGXX`.
+- `tools/toolbin/ld`: wrapper do ld64 cctools com `LD_LIBRARY_PATH` para `libtapi.so.17`;
+  aceita `CCTOOLS_LD` e `TAPI_LIBDIR`.
+- `pkgconfig/freetype2.pc`: usa `${pcfiledir}/../libs`, apontando para o `libs/` do
+  próprio repositório (evita o pkg-config achar FreeType do host e funciona em
+  qualquer diretório).
 - Patch em `src/scummvm-2.1.0/ports.mk`: `libbz2.a` (ausente no zip) trocado por `-lbz2` do SDK.
 - `LDID` no host é um shim no-op; a assinatura é feita no iPad com `ldid -S`.
 
@@ -262,10 +377,20 @@ Detalhes do toolchain:
 ./tools/ipad-deploy.sh app                  # só app (perfil thedig)
 ./tools/ipad-deploy.sh data                 # só dados (perfil thedig)
 ./tools/ipad-deploy.sh all profiles/<slug>  # app + dados de outro perfil
+
+# Outro iPad por Wi-Fi/SSH direto (sem iproxy):
+IPAD_HOST=192.168.1.50 IPAD_PORT=22 IPAD_USER=root IPAD_PASS=alpine \
+  ./tools/ipad-deploy.sh all
 ```
 
+Variáveis aceitas pelo script: `IPAD_HOST` (padrão `localhost`), `IPAD_PORT`
+(`2222` em localhost/USB; `22` em host remoto), `IPAD_USER` (`root`),
+`IPAD_PASS` (`alpine`) e `IPAD_USE_IPROXY` (`1` força USB; `0` força SSH direto;
+vazio escolhe automático conforme o host). No modo USB, o iPad precisa ser
+reconhecido pelo usbmuxd (`idevice_id -l` deve listar o aparelho).
+
 O script (perfil em `tools/profilelib.py`):
-1. Sobe `iproxy 2222 22` (usbmuxd precisa reconhecer o iPad; `idevice_id -l` deve listar).
+1. Sobe `iproxy 2222 22` no modo USB (ou conecta direto no host/porta informados).
 2. Envia `out/<app_bundle>` para `/var/mobile/Applications/<app_bundle>`
    (partição de dados; `/Applications/<app_bundle>` é symlink para lá).
 3. Assina on-device: `ldid -S/var/tmp/<app_bundle>-entitlements.plist .../ScummVM`

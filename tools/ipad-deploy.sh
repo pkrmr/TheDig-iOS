@@ -5,6 +5,13 @@
 # Uso: ./tools/ipad-deploy.sh [app|data|all] [perfil]
 #   perfil padrao: profiles/thedig
 #   atalho: ./tools/ipad-deploy.sh profiles/<slug>  (equivale a "all" com o perfil)
+#
+# Variaveis de ambiente:
+#   IPAD_HOST         localhost (USB via iproxy) ou IP/hostname do iPad (Wi-Fi/SSH direto)
+#   IPAD_PORT         2222 para localhost/USB; 22 para host remoto
+#   IPAD_USER         root
+#   IPAD_PASS         alpine
+#   IPAD_USE_IPROXY   1 forca USB (iproxy); 0 forca SSH direto; vazio = automatico
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -49,7 +56,13 @@ else
 fi
 
 IPAD_HOST="${IPAD_HOST:-localhost}"
-IPAD_PORT="${IPAD_PORT:-2222}"
+if [ "$IPAD_HOST" = localhost ] || [ "$IPAD_HOST" = 127.0.0.1 ]; then
+  IPAD_PORT="${IPAD_PORT:-2222}"
+  IPAD_USE_IPROXY="${IPAD_USE_IPROXY:-1}"
+else
+  IPAD_PORT="${IPAD_PORT:-22}"
+  IPAD_USE_IPROXY="${IPAD_USE_IPROXY:-0}"
+fi
 IPAD_USER="${IPAD_USER:-root}"
 IPAD_PASS="${IPAD_PASS:-alpine}"
 SCVM_DIR="/var/mobile/Library/ScummVM"
@@ -72,12 +85,16 @@ if [ "$WHAT" = data ] || [ "$WHAT" = all ]; then
   [ -d "$LOCAL_DATA" ] || { echo "erro: dados locais do jogo ausentes em $LOCAL_DATA (ajuste local_game_data no perfil)" >&2; exit 1; }
 fi
 
-command -v iproxy >/dev/null || { echo "erro: iproxy não instalado (libimobiledevice)" >&2; exit 1; }
-command -v setsid >/dev/null || { echo "erro: setsid não encontrado" >&2; exit 1; }
+for tool in ssh tar python3 setsid mktemp; do
+  command -v "$tool" >/dev/null || { echo "erro: comando ausente: $tool" >&2; exit 1; }
+done
 
-if ! pgrep -f "iproxy $IPAD_PORT" >/dev/null 2>&1; then
-  setsid iproxy "$IPAD_PORT" 22 >/dev/null 2>&1 &
-  sleep 1
+if [ "$IPAD_USE_IPROXY" = 1 ]; then
+  command -v iproxy >/dev/null || { echo "erro: iproxy não instalado (libimobiledevice)" >&2; exit 1; }
+  if ! pgrep -f "iproxy $IPAD_PORT" >/dev/null 2>&1; then
+    setsid iproxy "$IPAD_PORT" 22 >/dev/null 2>&1 &
+    sleep 1
+  fi
 fi
 
 ASKPASS_DIR="$(mktemp -d)"
@@ -91,6 +108,11 @@ ssh_ipad() { ssh_raw "$@" </dev/null; }
 
 echo "[ipad] perfil $(basename "$PROFILE_DIR"): $APP_BUNDLE -> /var/mobile/Applications/$APP_BUNDLE"
 echo "[ipad] dados: $LOCAL_DATA -> $GAME_PATH"
+if [ "$IPAD_USE_IPROXY" = 1 ]; then
+  echo "[ipad] conexão: USB ($IPAD_USER@$IPAD_HOST:$IPAD_PORT via iproxy)"
+else
+  echo "[ipad] conexão: SSH direto ($IPAD_USER@$IPAD_HOST:$IPAD_PORT)"
+fi
 echo "[ipad] conferindo conexão..."
 ssh_ipad 'uname -a; echo OK' >/dev/null
 

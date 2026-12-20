@@ -7,7 +7,7 @@
 
 # Saída de build
 /build/
-/out/ScummVM.app/
+/out/*.app/
 /out/*.dSYM/
 /out/*.ipa
 /out/*.deb

@@ -1,4 +1,14 @@
 #!/usr/bin/env bash
-# Wrapper de link para o cctools ld64 com libtapi (toolchain validado no Balatro).
-export LD_LIBRARY_PATH="$HOME/Projetos/Balatro-iOS/native/toolchain/tapibuild/lib:${LD_LIBRARY_PATH:-}"
-exec "$HOME/Projetos/Balatro-iOS/native/toolchain/cctools-port/build-cctools/ld64/src/ld/ld" "$@"
+# Wrapper do ld64 (cctools-port) com libtapi, usado pelo link Mach-O armv7.
+# Caminhos podem ser trocados por variaveis de ambiente:
+#   CCTOOLS_LD  binario ld64 do cctools-port
+#   TAPI_LIBDIR pasta que contem libtapi.so.17 (apple-libtapi)
+set -euo pipefail
+LD_BIN="${CCTOOLS_LD:-$HOME/Projetos/Balatro-iOS/native/toolchain/cctools-port/build-cctools/ld64/src/ld/ld}"
+TAPI_LIBDIR="${TAPI_LIBDIR:-$HOME/Projetos/Balatro-iOS/native/toolchain/tapibuild/lib}"
+if [ ! -x "$LD_BIN" ]; then
+  echo "erro: ld64 do cctools-port nao encontrado/executavel: $LD_BIN (defina CCTOOLS_LD)" >&2
+  exit 1
+fi
+export LD_LIBRARY_PATH="$TAPI_LIBDIR:${LD_LIBRARY_PATH:-}"
+exec "$LD_BIN" "$@"
