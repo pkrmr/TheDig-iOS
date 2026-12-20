@@ -35,12 +35,18 @@ BUNDLE_NAME="$(profile_get bundle_name)"
 BUNDLE_ID="$(profile_get bundle_id)"
 APP_BUNDLE="$(profile_get app_bundle ScummVM.app)"
 BACKGROUND="$(profile_get background background.png)"
+SPLASH="$(profile_get splash "")"
+if [ -z "$SPLASH" ]; then
+  SPLASH="$BACKGROUND"
+fi
 ICON="$(profile_get icon icon.png)"
 BACKGROUND_PATH="$PROFILE_DIR/$BACKGROUND"
+SPLASH_PATH="$PROFILE_DIR/$SPLASH"
 ICON_PATH=""
 if [ -n "$ICON" ] && [ -f "$PROFILE_DIR/$ICON" ]; then
   ICON_PATH="$PROFILE_DIR/$ICON"
 fi
+[ -f "$SPLASH_PATH" ] || { echo "erro: imagem de splash ausente: $SPLASH_PATH" >&2; exit 1; }
 
 echo "Perfil: $(basename "$PROFILE_DIR") -> $APP_BUNDLE (CFBundleName=$BUNDLE_NAME, id=$BUNDLE_ID)"
 
@@ -122,6 +128,11 @@ PATH="$ROOT/tools/toolbin:$PATH" make ios7bundle
 
 # O ios7bundle do upstream não substitui $(EXECUTABLE_NAME) (o Xcode faria isso).
 sed -i 's|\$(EXECUTABLE_NAME)|ScummVM|g' ScummVM.app/Info.plist
+
+# 3.1) Launch/splash: substitui as imagens do splash do ScummVM pela arte
+# do perfil (splash ou, na falta dele, o fundo 1024x768 do perfil).
+echo "Aplicando imagem de launch/splash do perfil..."
+python3 "$ROOT/tools/make-launch-images.py" "$SPLASH_PATH" "$BUILD/ScummVM.app"
 
 # 4) Personalização do bundle: nome, bundle id, ícone e versão mínima
 echo "Aplicando identidade do perfil ao bundle..."

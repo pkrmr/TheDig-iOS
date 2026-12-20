@@ -44,8 +44,10 @@ jogos ScummVM trocando apenas um perfil em `profiles/<slug>/`.
       (setas, Enter/Espaço, Escape), destaque do item focado e feedback de pressionado.
 - [x] Teclado virtual do iPad removido do backend `ios7` (o jogo não usa teclado).
 - [x] **Voltar ao menu principal durante o jogo:** gesto de dois dedos para baixo
-      abre o menu em jogo do ScummVM, com botões em pt-BR e **Menu principal**, que
-      retorna ao launcher dedicado. O botão de sair do menu em jogo fica oculto;
+      abre o menu em jogo no **mesmo estilo visual do menu principal** (fundo do
+      jogo, painel escuro e botões dourados), com **CONTINUAR**, **CARREGAR JOGO**,
+      **SALVAR JOGO**, **OPÇÕES** e **MENU PRINCIPAL**, sem logo, versão ou
+      referências ao ScummVM. **MENU PRINCIPAL** retorna ao launcher dedicado;
       somente **SAIR** no launcher encerra o app.
 - [x] **Modo gráfico `sharp_bilinear`** no backend `ios7`: shader GLES2 que comprime
       o filtro bilinear para a grade de texels de origem, sem scaler de CPU.
@@ -77,8 +79,9 @@ dos três zips de tema (`gui/themes/scumm{modern,classic,remastered}.zip`) a par
 - `language` — texto mostrado em OPÇÕES na linha "Jogo e legendas: ...".
 - `game_title` — título grande da tela CRÉDITOS.
 - `bundle_name`, `bundle_id`, `app_bundle` — identidade do bundle iOS.
-- `background`, `icon` — fundo 1024x768 e ícone quadrado opcional (relativos à pasta
-  do perfil).
+- `background`, `splash`, `icon` — fundo 1024x768, imagem de launch/splash (opcional;
+  sem ela usa o próprio fundo) e ícone quadrado opcional (relativos à pasta do
+  perfil).
 - `local_game_data` — pasta local no computador enviada para `game_path` no deploy.
 
 O launcher garante o domínio do jogo em `Preferences` com `gameid`, `description`,
@@ -89,24 +92,40 @@ principal reabrir o launcher ao fim do jogo ou ao escolher **Menu principal**.
 
 ### Menu em jogo (voltar ao menu principal)
 
-Durante o jogo, o gesto de **dois dedos para baixo** abre o menu em jogo do ScummVM
-(no app dedicado os rótulos principais ficam em pt-BR: **Continuar**, **Carregar**,
-**Salvar**, **Opções**, **Ajuda**, **Sobre** e **Menu principal**). **Menu principal**
-encerra o jogo atual de forma limpa e volta ao launcher dedicado, onde se pode iniciar
-outro jogo/carregar um save ou usar **SAIR** para encerrar o aplicativo. O botão de
-sair do menu em jogo não é exibido.
+Durante o jogo, o gesto de **dois dedos para baixo** (ou F5, com teclado) abre um
+menu em jogo com o **mesmo desenho do menu principal** — fundo do jogo escurecido,
+painel escuro e botões com borda dourada — e sem qualquer marca ou referência ao
+ScummVM. As opções são **CONTINUAR**, **CARREGAR JOGO**, **SALVAR JOGO**, **OPÇÕES**
+e **MENU PRINCIPAL**:
+
+- **CONTINUAR** fecha o menu e retoma o jogo;
+- **CARREGAR JOGO** lista os saves do domínio do jogo no mesmo estilo e carrega o
+  escolhido;
+- **SALVAR JOGO** grava em um slot livre (não sobrescreve saves existentes);
+- **OPÇÕES** abre a mesma tela de opções do launcher (Áudio, Gráficos, Controles e
+  Idioma);
+- **MENU PRINCIPAL** encerra o jogo atual de forma limpa e volta ao launcher
+  dedicado, onde se pode iniciar/carregar outro jogo ou usar **SAIR** para encerrar
+  o aplicativo.
+
+As telas de carregar e opções reutilizam o desenho do launcher; a lista de saves
+mostra slot, descrição e data/hora.
 
 ## Criar launcher para outro jogo ScummVM
 
 1. Copie `profiles/_template/` para `profiles/<slug>/`.
 2. Edite `profiles/<slug>/profile.ini` com os dados do jogo (`domain`, `gameid`,
    `description`, `game_path`, `guioptions`, `required_files`, `language`,
-   `game_title`, `bundle_name`, `bundle_id`, `app_bundle`, `local_game_data`).
-   Use um `bundle_id` e um `app_bundle` únicos por jogo para instalar vários apps
-   lado a lado no iPad.
+   `game_title`, `bundle_name`, `bundle_id`, `app_bundle`, `background`, `splash`,
+   `icon`, `local_game_data`). Use um `bundle_id` e um `app_bundle` únicos por jogo
+   para instalar vários apps lado a lado no iPad.
 3. Coloque em `profiles/<slug>/`:
    - `background.png` — imagem **1024x768** (4:3), de preferência uma arte do jogo
      escurecida pelo próprio launcher;
+   - `splash.png` — imagem de launch/splash exibida pelo iOS enquanto o app carrega
+     (opcional; sem ela o build usa o `background.png`). No The Dig é a arte
+     `assets/TheDig_splashscreen.png`, recortada/redimensionada para cada formato
+     de tela suportado;
    - `credits.txt` — créditos em pt-BR (uma linha por linha; linhas vazias viram
      espaçamento);
    - `icon.png` — ícone quadrado (opcional; sem ele o bundle mantém o ícone padrão).
@@ -139,15 +158,23 @@ Observações:
   perfil usa seu próprio `domain`, então saves e opções ficam separados por domínio.
 - Os arquivos de fonte (`assets/FreeSans*.ttf`) e o código do launcher/engine são
   compartilhados; cada perfil só define identidade, assets visuais e dados do jogo.
-- O texto do menu do launcher é fixo em pt-BR; os rótulos do menu em jogo do app
-  dedicado também estão em pt-BR.
+- O texto do menu do launcher é fixo em pt-BR; o menu em jogo do app dedicado usa
+  os mesmos textos e o mesmo estilo, sem referências ao ScummVM.
 
 ## Detalhes técnicos
 
 - **Fundo do launcher:** `profiles/<slug>/<background>` é copiado para os temas como
   `thedig_bg.png` (nome interno referenciado pelos `.stx` e por
   `g_gui.theme()->getBitmap("thedig_bg.png")`). O launcher escurece a arte e desenha
-  o painel por cima; fallback de cor sólida se o bitmap não existir.
+  o painel por cima; fallback de cor sólida se o bitmap não existir. O menu em jogo
+  usa o mesmo bitmap/painel/botões.
+- **Launch/splash sem o ScummVM:** o alvo `ios7bundle` copia as imagens
+  `ScummVM-splash-*.png` do upstream; em seguida `tools/make-launch-images.py`
+  sobrescreve todas as `LaunchImage-*.png` do bundle com a imagem `splash` do perfil
+  (ou o `background` como fallback), preenchendo cada resolução/orientação. No The
+  Dig, `profiles/thedig/splash.png` é `assets/TheDig_splashscreen.png` (1448x1086),
+  então o logo do ScummVM não aparece mais na abertura. O splash interno do engine
+  também é suprimido porque o launcher marca `GuiManager::_launched = true`.
 - **Fix da tela escura:** `ThemeEngine::drawBitmap` só recorta o `dirtyRect` quando
   `_clip` não está vazio; sem isso o `drawSurface` do launcher não chegava ao overlay.
 - **Fontes/accentuação:** os textos do launcher são convertidos para
@@ -162,10 +189,14 @@ Observações:
 - **Sem teclado virtual:** `ios7_video.mm` não instancia `SoftKeyboard`, não instala
   os gestos de pinça/teclado e `showKeyboard`/`hideKeyboard` são no-op
   (`_keyboardVisible = NO`).
-- **Menu em jogo:** `engines/dialogs.cpp` (`MainMenuDialog`) é adaptado sob
-  `THE_DIG_APP`: botão **Menu principal** (`kRTLCmd` -> `EVENT_RTL`), botão de sair
-  oculto e `kQuitCmd` também redirecionado para `EVENT_RTL` (somente o **SAIR** do
-  launcher encerra o processo). O retorno ao launcher reaplica as opções gráficas.
+- **Menu em jogo:** sob `THE_DIG_APP`, `Engine::openMainMenuDialog()`
+  (`engines/engine.cpp`) abre `GUI::GameLauncherDialog(this)` no modo em jogo em vez
+  do `MainMenuDialog` do ScummVM. O launcher pausa o engine via `Engine::runDialog`,
+  reutiliza todo o desenho do menu principal, carrega em `Engine::openMainMenuDialog`
+  (via `setGameToLoadSlot`), salva em slot livre (`saveGameState`) e volta ao
+  launcher empurrando `EVENT_RTL`. O `MainMenuDialog` original continua adaptado em
+  `engines/dialogs.cpp` como salvaguarda (botões em pt-BR, **Menu principal** e sair
+  oculto), mas não é exibido no app dedicado.
 - **Patches:** `patches/0001-ports-bz2.patch` (libbz2 do SDK) e
   `patches/0002-thedig-launcher-graphics.patch` (launcher, perfil em runtime,
   fontes/accentuação, shader e ajustes do backend ios7). O `build-ios.sh` extrai o
@@ -206,7 +237,9 @@ O script é reprodutível a partir do zero:
    regenera os zips (`gui/themes/scummtheme.py make ...`).
 5. `configure` (somente na primeira vez; estado em `build/`) + `make iphone` +
    `make ios7bundle`.
-6. Ajusta `CFBundleName`/`CFBundleIdentifier`/`MinimumOSVersion`, gera os ícones a
+6. Substitui as imagens de launch (`LaunchImage-*.png`) pela imagem `splash` do
+   perfil (ou pelo `background`) com `tools/make-launch-images.py`.
+7. Ajusta `CFBundleName`/`CFBundleIdentifier`/`MinimumOSVersion`, gera os ícones a
    partir do ícone do perfil (se existir), copia para `out/<app_bundle>` e gera
    `out/Preferences` e `out/entitlements.plist`.
 

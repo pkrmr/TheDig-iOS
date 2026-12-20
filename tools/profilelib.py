@@ -27,6 +27,7 @@ DEFAULTS = {
     "language": "Português (Brasil)",
     "game_title": "",
     "background": "background.png",
+    "splash": "",
     "icon": "icon.png",
     "app_bundle": "ScummVM.app",
     "bundle_id": "org.scummvm.scummvm",
@@ -97,6 +98,14 @@ def validate(profile_dir):
             errors.append("fundo nao e PNG valido: %s" % background)
         elif dims != (1024, 768):
             errors.append("fundo deve ser 1024x768 (encontrado %dx%d): %s" % (dims[0], dims[1], background))
+
+    splash = p.get("splash", "")
+    if splash:
+        splash_path = os.path.join(profile_dir, splash)
+        if not os.path.isfile(splash_path):
+            errors.append("splash ausente: %s" % splash_path)
+        elif png_dimensions(splash_path) is None:
+            errors.append("splash nao e PNG valido: %s" % splash_path)
 
     icon = p.get("icon", "")
     if icon:

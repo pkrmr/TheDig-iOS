@@ -400,7 +400,7 @@
  	if (g_gui.xmlEval()->getVar("Globals.ShowGlobalMenuLogo", 0) == 1 && g_gui.theme()->supportsImages()) {
 --- /dev/null
 +++ b/gui/game-launcher.cpp
-@@ -0,0 +1,1534 @@
+@@ -0,0 +1,1644 @@
 +/* ScummVM - Graphic Adventure Engine
 + *
 + * ScummVM is the legal property of its developers, whose names
@@ -424,6 +424,7 @@
 + */
 +
 +#include "common/config-manager.h"
++#include "common/events.h"
 +#include "common/fs.h"
 +#include "common/system.h"
 +#include "common/ustr.h"
@@ -589,8 +590,9 @@
 +	return (level * 256 + 5) / 10;
 +}
 +
-+GameLauncherDialog::GameLauncherDialog()
++GameLauncherDialog::GameLauncherDialog(Engine *engine)
 +	: Dialog(0, 0, 320, 200),
++	  _engine(engine), _inGame(engine != nullptr),
 +	  _screen(kScreenMain), _focus(0), _pressed(-1), _pressedZone(0),
 +	  _hover(-1), _quitArmed(false),
 +	  _loadScroll(0), _savesScrollableRows(kSaveRows),
@@ -846,23 +848,51 @@
 +	_scrollDownRect = Common::Rect();
 +
 +	if (_screen == kScreenMain) {
-+		struct MainBtn { int id; const char *label; };
-+		static const MainBtn kMainBtns[] = {
-+			{ kCmdNewGame, "NOVO JOGO" },
-+			{ kCmdContinue, "CONTINUAR" },
-+			{ kCmdLoad, "CARREGAR JOGO" },
-+			{ kCmdOptions, "OPÇÕES" },
-+			{ kCmdCredits, "CRÉDITOS" },
-+			{ kCmdQuit, "SAIR" }
-+		};
-+		for (int i = 0; i < 6; ++i) {
-+			Item it;
-+			it.kind = kItemButton;
-+			it.id = kMainBtns[i].id;
-+			it.label = kMainBtns[i].label;
-+			it.big = true;
-+			it.rect = scaledRect(322, 258 + i * 61, 380, 52);
-+			_items.push_back(it);
++		if (_inGame) {
++			// Menu em jogo com o mesmo desenho do menu principal, sem
++			// marca ou referencias ao ScummVM. Acoes uteis durante a
++			// partida; MENU PRINCIPAL devolve ao launcher do jogo.
++			struct InGameBtn { int id; const char *label; bool enabled; };
++			const bool canLoad = _engine && _engine->hasFeature(Engine::kSupportsLoadingDuringRuntime) &&
++			                     _engine->canLoadGameStateCurrently();
++			const bool canSave = _engine && _engine->hasFeature(Engine::kSupportsSavingDuringRuntime) &&
++			                     _engine->canSaveGameStateCurrently();
++			const InGameBtn kInGameBtns[] = {
++				{ kCmdResume, "CONTINUAR", true },
++				{ kCmdLoad, "CARREGAR JOGO", canLoad },
++				{ kCmdSave, "SALVAR JOGO", canSave },
++				{ kCmdOptions, "OPÇÕES", true },
++				{ kCmdMainMenu, "MENU PRINCIPAL", true }
++			};
++			for (int i = 0; i < 5; ++i) {
++				Item it;
++				it.kind = kItemButton;
++				it.id = kInGameBtns[i].id;
++				it.label = kInGameBtns[i].label;
++				it.enabled = kInGameBtns[i].enabled;
++				it.big = true;
++				it.rect = scaledRect(322, 258 + i * 61, 380, 52);
++				_items.push_back(it);
++			}
++		} else {
++			struct MainBtn { int id; const char *label; };
++			static const MainBtn kMainBtns[] = {
++				{ kCmdNewGame, "NOVO JOGO" },
++				{ kCmdContinue, "CONTINUAR" },
++				{ kCmdLoad, "CARREGAR JOGO" },
++				{ kCmdOptions, "OPÇÕES" },
++				{ kCmdCredits, "CRÉDITOS" },
++				{ kCmdQuit, "SAIR" }
++			};
++			for (int i = 0; i < 6; ++i) {
++				Item it;
++				it.kind = kItemButton;
++				it.id = kMainBtns[i].id;
++				it.label = kMainBtns[i].label;
++				it.big = true;
++				it.rect = scaledRect(322, 258 + i * 61, 380, 52);
++				_items.push_back(it);
++			}
 +		}
 +	} else if (_screen == kScreenLoad) {
 +		_savesScrollableRows = kSaveRows;
@@ -1082,6 +1112,16 @@
 +	switch (_screen) {
 +	case kScreenMain:
 +		switch (it.id) {
++		case kCmdResume:
++			setResult(0);
++			close();
++			return;
++		case kCmdSave:
++			saveToFreeSlot();
++			return;
++		case kCmdMainMenu:
++			returnToMainMenu();
++			return;
 +		case kCmdNewGame:
 +			if (!checkGameData()) {
 +				setNotice("Arquivos do jogo não encontrados.");
@@ -1125,8 +1165,18 @@
 +			setScreen(kScreenMain);
 +			return;
 +		}
-+		if (it.kind == kItemSave)
-+			loadSlot(it.slot);
++		if (it.kind == kItemSave) {
++			if (_inGame) {
++				// O load acontece depois que o dialogo fecha
++				// (Engine::openMainMenuDialog), evitando glitches.
++				if (_engine)
++					_engine->setGameToLoadSlot(it.slot);
++				setResult(0);
++				close();
++			} else {
++				loadSlot(it.slot);
++			}
++		}
 +		return;
 +
 +	case kScreenOptions:
@@ -1386,6 +1436,56 @@
 +	loadSlot(_saves[0].slot);
 +}
 +
++void GameLauncherDialog::saveToFreeSlot() {
++	if (!_engine || !_engine->hasFeature(Engine::kSupportsSavingDuringRuntime) ||
++	    !_engine->canSaveGameStateCurrently()) {
++		setNotice("Não é possível salvar agora.");
++		return;
++	}
++
++	// Escolhe o primeiro slot livre (0-99), sem sobrescrever saves.
++	reloadSaves();
++	int slot = -1;
++	for (int candidate = 0; candidate < 100 && slot < 0; ++candidate) {
++		bool used = false;
++		for (uint i = 0; i < _saves.size(); ++i) {
++			if (_saves[i].slot == candidate) {
++				used = true;
++				break;
++			}
++		}
++		if (!used)
++			slot = candidate;
++	}
++	if (slot < 0) {
++		setNotice("Limite de saves atingido.");
++		return;
++	}
++
++	const GameProfile &profile = getGameProfile();
++	Common::Error status = _engine->saveGameState(slot, profile.description);
++	if (status.getCode() != Common::kNoError) {
++		setNotice("Falha ao salvar o jogo.");
++		return;
++	}
++
++	// Volta ao jogo; a gravacao e concluida no proximo ciclo do engine.
++	setResult(0);
++	close();
++}
++
++void GameLauncherDialog::returnToMainMenu() {
++	if (!_engine || !_engine->hasFeature(Engine::kSupportsRTL)) {
++		setNotice("Retorno ao menu principal indisponível.");
++		return;
++	}
++	Common::Event eventRTL;
++	eventRTL.type = Common::EVENT_RTL;
++	g_system->getEventManager()->pushEvent(eventRTL);
++	setResult(0);
++	close();
++}
++
 +// ---------------------------------------------------------------------------
 +// Eventos (toque e teclado)
 +// ---------------------------------------------------------------------------
@@ -1424,8 +1524,12 @@
 +			activateItem(_focus, 0);
 +		return;
 +	case Common::KEYCODE_ESCAPE:
-+		if (_screen != kScreenMain)
++		if (_screen != kScreenMain) {
 +			setScreen(kScreenMain);
++		} else if (_inGame) {
++			setResult(0);
++			close();
++		}
 +		return;
 +	default:
 +		break;
@@ -1547,17 +1651,21 @@
 +void GameLauncherDialog::open() {
 +	Dialog::open();
 +
-+	ConfMan.setActiveDomain("");
-+	ensureTarget();
-+	ConfMan.flushToDisk();
-+	_dataOk = checkGameData();
++	if (!_inGame) {
++		ConfMan.setActiveDomain("");
++		ensureTarget();
++		ConfMan.flushToDisk();
++		_dataOk = checkGameData();
++	}
 +
 +	reconfigure();
 +	setScreen(kScreenMain);
 +
-+	// Garante que o modo gráfico escolhido (sharp_bilinear por padrão) esteja
-+	// ativo já no launcher, sem esperar o início do jogo.
-+	applyGraphicsToSystem();
++	if (!_inGame) {
++		// Garante que o modo gráfico escolhido (sharp_bilinear por padrão) esteja
++		// ativo já no launcher, sem esperar o início do jogo.
++		applyGraphicsToSystem();
++	}
 +}
 +
 +void GameLauncherDialog::close() {
@@ -1698,6 +1806,8 @@
 +	Common::String hint;
 +	if (!_notice.empty()) {
 +		hint = _notice;
++	} else if (_inGame) {
++		hint = "Jogo pausado. CONTINUAR volta ao jogo.";
 +	} else if (_quitArmed) {
 +		hint = "Toque em SAIR novamente para encerrar.";
 +	} else if (!_dataOk) {
@@ -1705,7 +1815,7 @@
 +	} else {
 +		hint = "Toque nos botões ou use as setas e Enter.";
 +	}
-+	const uint32 hintColor = (!_notice.empty() || _quitArmed || !_dataOk)
++	const uint32 hintColor = (!_notice.empty() || _quitArmed || (!_inGame && !_dataOk))
 +	                             ? colorRGB(255, 208, 120)
 +	                             : colorRGB(198, 178, 134);
 +	drawTextCentered(hint, scaledRect(322, 626, 380, 28), hintColor, false);
@@ -1937,7 +2047,7 @@
 +} // End of namespace GUI
 --- /dev/null
 +++ b/gui/game-launcher.h
-@@ -0,0 +1,241 @@
+@@ -0,0 +1,255 @@
 +/* ScummVM - Graphic Adventure Engine
 + *
 + * ScummVM is the legal property of its developers, whose names
@@ -1971,6 +2081,8 @@
 +
 +#include "gui/dialog.h"
 +
++class Engine;
++
 +namespace GUI {
 +
 +/**
@@ -1999,7 +2111,12 @@
 + */
 +class GameLauncherDialog : public Dialog {
 +public:
-+	GameLauncherDialog();
++	/**
++	 * @param engine Se informado, abre o menu em jogo (pausa o jogo e
++	 * permite continuar, carregar, salvar, opcoes ou voltar ao menu
++	 * principal). Sem argumento, abre o launcher principal do app.
++	 */
++	explicit GameLauncherDialog(Engine *engine = nullptr);
 +	virtual ~GameLauncherDialog();
 +
 +	virtual void reflowLayout();
@@ -2061,6 +2178,9 @@
 +		kCmdOptions,
 +		kCmdCredits,
 +		kCmdQuit,
++		kCmdResume,
++		kCmdSave,
++		kCmdMainMenu,
 +		kCmdBack = 200,
 +		kCmdScrollUp = 210,
 +		kCmdScrollDown,
@@ -2082,6 +2202,8 @@
 +	void startGame();
 +	void loadSlot(int slot);
 +	void loadMostRecent();
++	void saveToFreeSlot();
++	void returnToMainMenu();
 +	void openLoadScreen();
 +	void openOptionsScreen();
 +	void applyPendingOptions();
@@ -2133,6 +2255,8 @@
 +	Common::Rect scaledRect(int x, int y, int w, int h) const;
 +
 +	// Estado
++	Engine *_engine;
++	bool _inGame;
 +	Screen _screen;
 +	int _focus;
 +	int _pressed;
@@ -2671,3 +2795,44 @@
  
  def buildTheme(themeName):
  	if not os.path.isdir(themeName) or not os.path.isfile(os.path.join(themeName, "THEMERC")):
+--- a/engines/engine.cpp
++++ b/engines/engine.cpp
+@@ -53,6 +53,9 @@
+ #include "gui/debugger.h"
+ #include "gui/dialog.h"
+ #include "gui/message.h"
++#ifdef THE_DIG_APP
++#include "gui/game-launcher.h"
++#endif
+ 
+ #include "audio/mixer.h"
+ 
+@@ -514,8 +517,16 @@
+ }
+ 
+ void Engine::openMainMenuDialog() {
++#ifdef THE_DIG_APP
++	// App dedicado: o menu em jogo usa o mesmo desenho do menu principal
++	// do launcher (sem marca/referencias ao ScummVM). Pausa o jogo,
++	// permite continuar, carregar, salvar ou voltar ao menu principal.
++	(void)_mainMenuDialog;
++	GUI::GameLauncherDialog inGameMenu(this);
++#else
+ 	if (!_mainMenuDialog)
+ 		_mainMenuDialog = new MainMenuDialog(this);
++#endif
+ #ifdef USE_TTS
+ 	Common::TextToSpeechManager *ttsMan = g_system->getTextToSpeechManager();
+ 	ttsMan->pushState();
+@@ -524,7 +535,11 @@
+ 
+ 	setGameToLoadSlot(-1);
+ 
++#ifdef THE_DIG_APP
++	runDialog(inGameMenu);
++#else
+ 	runDialog(*_mainMenuDialog);
++#endif
+ 
+ 	// Load savegame after main menu execution
+ 	// (not from inside the menu loop to avoid
