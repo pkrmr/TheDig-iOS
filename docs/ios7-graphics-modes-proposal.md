@@ -4,7 +4,7 @@
 
 Ampliar as opções visuais do app dedicado sem introduzir filtros de CPU pesados. O alvo é o iPad 4 (ARMv7, iOS 8.4.1), com backend nativo `ios7` e OpenGL ES 2. A implementação deve preservar o comportamento padrão do ScummVM 2.1.0 e manter o launcher, o overlay da GUI e o cursor legíveis.
 
-Este documento é uma proposta de implementação e validação. **Não afirma que os modos descritos já foram implementados, compilados ou medidos no iPad.**
+Este documento registra a proposta e o plano de validação. O patch `0003-ios7-pixel-perfect-crt-lite.patch` agora contém uma primeira implementação dos dois modos adicionais; ela ainda não foi compilada nem medida no iPad.
 
 ## Estado atual confirmado no repositório
 
@@ -64,7 +64,7 @@ Restrições:
 
 **Validação visual:** verificar estabilidade durante scroll, cenas claras/escuras, textos e transições. Comparar FPS e fluidez com o shader desligado.
 
-## Arquitetura sugerida
+## Implementação inicial adicionada em `0003-ios7-pixel-perfect-crt-lite.patch`\n\n- Registra `pixel_perfect` e `crt_lite` na enumeração e na lista de modos do backend.\n- Pixel Perfect força `GL_NEAREST` na textura do jogo e centraliza o viewport em escala inteira quando cabe; se não couber nem 1x, mantém o viewport normal e usa nearest. A correção 320x200 para 4:3 é deliberadamente ignorada nesse modo para preservar pixels quadrados.\n- CRT Lite aplica uma modulação de scanline discreta no fragment shader, apenas no passe do jogo. Overlay e cursor desligam explicitamente o efeito.\n- A mudança de modo recalcula a geometria do viewport quando a superfície lógica já está inicializada.\n- A implementação é uma primeira versão para revisão: o comportamento de rotação, o shader no driver do iOS 8 e o custo real ainda precisam ser validados.\n\n## Arquitetura sugerida
 
 1. Inspecionar a árvore limpa do ScummVM 2.1.0 e o patch atual antes de editar. Não assumir que caminhos ou APIs da documentação atual existem nessa versão antiga.
 2. Manter enumeração, tabela de nomes de modos e seleção do modo sincronizadas.
