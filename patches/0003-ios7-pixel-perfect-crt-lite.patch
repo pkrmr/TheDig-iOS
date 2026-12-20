@@ -128,3 +128,17 @@
  	_overlayRect = CGRectMake(0, 0, screenWidth, screenHeight * overlayPortraitRatio);
  
  	_gameScreenCoords[0].x = _gameScreenCoords[2].x = CGRectGetMinX(_gameScreenRect);
+
+--- a/backends/platform/ios7/ios7_video.mm
++++ b/backends/platform/ios7/ios7_video.mm
+@@ -594,6 +594,10 @@
+ #ifdef ENABLE_IOS7_SCALERS
+ 	[self setScaler];
+ #endif
++	// Recompute the destination rectangle immediately when the user changes
++	// graphics mode. During initial setup the logical screen may not exist yet.
++	if (_videoContext.screenWidth && _videoContext.screenHeight)
++		[self initSurface];
+ }
+ 
+ - (void)updateSurface {
