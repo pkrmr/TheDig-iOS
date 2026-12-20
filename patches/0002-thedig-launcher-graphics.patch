@@ -57,7 +57,7 @@
  			""
  			"void main(void) {"
  			"	DestColor = vec4(Position.x, Position.y, 0, 1);"
-@@ -280,15 +280,40 @@
+@@ -280,15 +280,34 @@
  			"	gl_Position = vec4((Position.x / ScreenSize.x) * 2.0 - 1.0, (1.0 - (Position.y + Shake) / ScreenSize.y) * 2.0 - 1.0, 0, 1);"
  			"}";
  
@@ -76,21 +76,15 @@
 -			"void main(void) {"
 -			"	gl_FragColor = texture2D(Texture, o_TexCoord);"
 -			"}";
-+			"#ifdef GL_FRAGMENT_PRECISION_HIGH\n"
-+			"precision highp float;\n"
-+			"#define VarPrecision highp\n"
-+			"#else\n"
 +			"precision mediump float;\n"
-+			"#define VarPrecision mediump\n"
-+			"#endif\n"
 +			"\n"
 +			"uniform sampler2D Texture;\n"
 +			"uniform float Enhanced;\n"
 +			"uniform vec2 TextureSize;\n"
 +			"uniform vec2 SharpScale;\n"
 +			"\n"
-+			"VarPrecision vec4 DestColor;\n"
-+			"VarPrecision vec2 o_TexCoord;\n"
++			"varying lowp vec4 DestColor;\n"
++			"varying lowp vec2 o_TexCoord;\n"
 +			"\n"
 +			"void main(void) {\n"
 +			"\tif (Enhanced > 0.5) {\n"
@@ -106,7 +100,7 @@
  
  	_vertexShader = [self compileShader:vertexPrg withType:GL_VERTEX_SHADER];
  	_fragmentShader = [self compileShader:fragmentPrg withType:GL_FRAGMENT_SHADER];
-@@ -311,6 +336,10 @@
+@@ -311,6 +330,10 @@
  	_textureSlot = (GLuint) glGetUniformLocation(programHandle, "Texture");
  	_shakeSlot = (GLuint) glGetUniformLocation(programHandle, "Shake");
  
@@ -117,7 +111,32 @@
  	_positionSlot = (GLuint) glGetAttribLocation(programHandle, "Position");
  	_textureCoordSlot = (GLuint) glGetAttribLocation(programHandle, "TexCoord");
  
-@@ -560,6 +589,11 @@
+@@ -349,8 +372,6 @@
+ }
+ 
+ - (void)setupGestureRecognizers {
+-	UIPinchGestureRecognizer *pinchKeyboard = [[UIPinchGestureRecognizer alloc] initWithTarget:self action:@selector(keyboardPinch:)];
+-
+ 	UISwipeGestureRecognizer *swipeRight = [[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(twoFingersSwipeRight:)];
+ 	swipeRight.direction = UISwipeGestureRecognizerDirectionRight;
+ 	swipeRight.numberOfTouchesRequired = 2;
+@@ -405,7 +426,6 @@
+ 	doubleTapTwoFingers.delaysTouchesBegan = NO;
+ 	doubleTapTwoFingers.delaysTouchesEnded = NO;
+ 
+-	[self addGestureRecognizer:pinchKeyboard];
+ 	[self addGestureRecognizer:swipeRight];
+ 	[self addGestureRecognizer:swipeLeft];
+ 	[self addGestureRecognizer:swipeUp];
+@@ -416,7 +436,6 @@
+ 	[self addGestureRecognizer:swipeDown3];
+ 	[self addGestureRecognizer:doubleTapTwoFingers];
+ 
+-	[pinchKeyboard release];
+ 	[swipeRight release];
+ 	[swipeLeft release];
+ 	[swipeUp release];
+@@ -560,6 +579,11 @@
  		scaler = DotMatrix;
  		scalerScale = 2;
  		break;
@@ -129,7 +148,7 @@
  #endif
  
  	default:
-@@ -668,6 +702,18 @@
+@@ -668,6 +692,18 @@
  
  	[self setFilterModeForTexture:_screenTexture];
  
@@ -148,7 +167,7 @@
  	// Unfortunately we have to update the whole texture every frame, since glTexSubImage2D is actually slower in all cases
  	// due to the iPhone internals having to convert the whole texture back from its internal format when used.
  	// In the future we could use several tiled textures instead.
-@@ -716,6 +762,9 @@
+@@ -716,6 +752,9 @@
  
  	[self setFilterModeForTexture:_overlayTexture];
  
@@ -158,7 +177,7 @@
  	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, _videoContext.overlayTexture.w, _videoContext.overlayTexture.h, 0, GL_RGBA, GL_UNSIGNED_SHORT_5_5_5_1, _videoContext.overlayTexture.getPixels()); printOpenGLError();
  	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4); printOpenGLError();
  }
-@@ -725,7 +774,13 @@
+@@ -725,7 +764,13 @@
  	glVertexAttribPointer(_positionSlot, 2, GL_FLOAT, GL_FALSE, sizeof(GLVertex), 0);
  	glVertexAttribPointer(_textureCoordSlot, 2, GL_FLOAT, GL_FALSE, sizeof(GLVertex), (GLvoid *) (sizeof(GLfloat) * 2));
  
@@ -172,6 +191,61 @@
 +	glUniform1f(_enhancedSlot, 0.0f);
  
  	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4); printOpenGLError();
+ }
+@@ -757,14 +802,6 @@
+ 		screenHeight = MAX(_renderBufferWidth, _renderBufferHeight);
+ 	}
+ 
+-	if (_keyboardView == nil) {
+-		_keyboardView = [[SoftKeyboard alloc] initWithFrame:CGRectZero];
+-		[_keyboardView setInputDelegate:self];
+-		[self addSubview:[_keyboardView inputView]];
+-		[self addSubview: _keyboardView];
+-		[self showKeyboard];
+-	}
+-
+ 	glBindRenderbuffer(GL_RENDERBUFFER, _viewRenderbuffer); printOpenGLError();
+ 
+ 	[self clearColorBuffer];
+@@ -941,22 +978,15 @@
+ 
+ - (void)deviceOrientationChanged:(UIDeviceOrientation)orientation {
+ 	[self addEvent:InternalEvent(kInputOrientationChanged, orientation, 0)];
+-
+-  BOOL isLandscape = (self.bounds.size.width > self.bounds.size.height);
+-  if (isLandscape) {
+-    [self hideKeyboard];
+-  } else {
+-    [self showKeyboard];
+-  }
+ }
+ 
++// O teclado virtual do iPad não é usado pelo The Dig: mantemos os métodos
++// como no-op para que nenhum pedido do ScummVM volte a exibir o teclado.
+ - (void)showKeyboard {
+-	[_keyboardView showKeyboard];
+-	_keyboardVisible = YES;
++	_keyboardVisible = NO;
+ }
+ 
+ - (void)hideKeyboard {
+-	[_keyboardView hideKeyboard];
+ 	_keyboardVisible = NO;
+ }
+ 
+@@ -1049,13 +1079,6 @@
+ 	_secondTouch = nil;
+ }
+ 
+-- (void)keyboardPinch:(UIPinchGestureRecognizer *)recognizer {
+-	if ([recognizer scale] < 0.8)
+-		[self showKeyboard];
+-	else if ([recognizer scale] > 1.25)
+-		[self hideKeyboard];
+-}
+-
+ - (void)twoFingersSwipeRight:(UISwipeGestureRecognizer *)recognizer {
+ 	[self addEvent:InternalEvent(kInputSwipe, kUIViewSwipeRight, 2)];
  }
 --- a/base/main.cpp
 +++ b/base/main.cpp
@@ -217,6 +291,18 @@
  #endif
  			// Reset RTL flag in case we want to load another engine
  			g_system->getEventManager()->resetRTL();
+--- a/gui/ThemeEngine.cpp
++++ b/gui/ThemeEngine.cpp
+@@ -925,7 +925,8 @@
+ 		_vectorRenderer->blitSubSurfaceClip(bitmap, area, _clip);
+ 
+ 	Common::Rect dirtyRect = area;
+-	dirtyRect.clip(_clip);
++	if (!_clip.isEmpty())
++		dirtyRect.clip(_clip);
+ 	addDirtyRect(dirtyRect);
+ }
+ 
 --- a/gui/ThemeEngine.h
 +++ b/gui/ThemeEngine.h
 @@ -132,6 +132,8 @@
@@ -273,7 +359,7 @@
  	animation/RepeatAnimationWrapper.o \
 --- /dev/null
 +++ b/gui/thedig-launcher.cpp
-@@ -0,0 +1,1404 @@
+@@ -0,0 +1,1408 @@
 +/* ScummVM - Graphic Adventure Engine
 + *
 + * ScummVM is the legal property of its developers, whose names
@@ -299,6 +385,7 @@
 +#include "common/config-manager.h"
 +#include "common/fs.h"
 +#include "common/system.h"
++#include "common/ustr.h"
 +#include "common/util.h"
 +
 +#include "base/plugins.h"
@@ -1384,7 +1471,8 @@
 +	if (!font)
 +		return;
 +	const int y = r.top + (r.height() - font->getFontHeight()) / 2;
-+	font->drawString(&_canvas, text, r.left, y, r.width(), color, Graphics::kTextAlignCenter);
++	const Common::U32String utf8Text = Common::convertUtf8ToUtf32(text);
++	font->drawString(&_canvas, utf8Text, r.left, y, r.width(), color, Graphics::kTextAlignCenter);
 +}
 +
 +void TheDigLauncherDialog::drawTextLeft(const Common::String &text, const Common::Rect &r, uint32 color, bool big) {
@@ -1394,7 +1482,8 @@
 +	if (!font)
 +		return;
 +	const int y = r.top + (r.height() - font->getFontHeight()) / 2;
-+	font->drawString(&_canvas, text, r.left, y, r.width(), color, Graphics::kTextAlignLeft);
++	const Common::U32String utf8Text = Common::convertUtf8ToUtf32(text);
++	font->drawString(&_canvas, utf8Text, r.left, y, r.width(), color, Graphics::kTextAlignLeft);
 +}
 +
 +void TheDigLauncherDialog::drawTextRight(const Common::String &text, const Common::Rect &r, uint32 color, bool big) {
@@ -1404,7 +1493,8 @@
 +	if (!font)
 +		return;
 +	const int y = r.top + (r.height() - font->getFontHeight()) / 2;
-+	font->drawString(&_canvas, text, r.left, y, r.width(), color, Graphics::kTextAlignRight);
++	const Common::U32String utf8Text = Common::convertUtf8ToUtf32(text);
++	font->drawString(&_canvas, utf8Text, r.left, y, r.width(), color, Graphics::kTextAlignRight);
 +}
 +
 +void TheDigLauncherDialog::drawPanel(const Common::Rect &panel) {
