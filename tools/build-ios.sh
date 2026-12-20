@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
-# Build do ScummVM 2.1.0 (engine SCUMM v7/v8) para The Dig no iPad 4 (armv7, iOS 8.4.1)
-# usando o toolchain Linux validado no Balatro (clang 23 + cctools ld64 + libtapi + SDK 9.3).
+# Build de um app ScummVM 2.1.0 dedicado a um jogo (iPad 4 / iOS 8.4.1, armv7)
+# usando o toolchain Linux validado no Balatro (clang 23 + cctools ld64 + libtapi
+# + SDK 9.3). O jogo e a identidade do app vem de um perfil em profiles/<slug>/.
+#
+# Uso: ./tools/build-ios.sh [perfil]
+#   perfil = pasta com profile.ini, background.png e (opcional) icon.png/credits.txt
+#   padrao: profiles/thedig
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -10,7 +15,34 @@ OUT="$ROOT/out"
 SDK="$HOME/Projetos/Balatro-iOS/native/toolchain/theos-sdks/iPhoneOS9.3.sdk"
 TARBALL="$ROOT/src/scummvm-2.1.0.tar.gz"
 TARBALL_SHA="e5bd10b19d048fbaee17c58fef261528b1a910039583d3705c5ac7ef3164c1f8"
-STEAM_ICON_URL="https://images.steamusercontent.com/ugc/2024967094994744912/F7A0350A15D23BFD8E25E81C04BBDDABDBCAD2B4/"
+PROFILE_TOOL="$ROOT/tools/profilelib.py"
+
+# 0) Perfil do jogo (padrao: The Dig)
+PROFILE_ARG="${1:-profiles/thedig}"
+if [ -f "$ROOT/$PROFILE_ARG/profile.ini" ]; then
+  PROFILE_DIR="$ROOT/$PROFILE_ARG"
+elif [ -f "$ROOT/profiles/$PROFILE_ARG/profile.ini" ]; then
+  PROFILE_DIR="$ROOT/profiles/$PROFILE_ARG"
+else
+  PROFILE_DIR="$PROFILE_ARG"
+fi
+[ -f "$PROFILE_DIR/profile.ini" ] || { echo "erro: perfil invalido/ausente: $PROFILE_ARG (esperado <pasta>/profile.ini)" >&2; exit 1; }
+PROFILE_DIR="$(cd "$PROFILE_DIR" && pwd)"
+python3 "$PROFILE_TOOL" "$PROFILE_DIR" validate
+
+profile_get() { python3 "$PROFILE_TOOL" "$PROFILE_DIR" get "$1" "${2:-}"; }
+BUNDLE_NAME="$(profile_get bundle_name)"
+BUNDLE_ID="$(profile_get bundle_id)"
+APP_BUNDLE="$(profile_get app_bundle ScummVM.app)"
+BACKGROUND="$(profile_get background background.png)"
+ICON="$(profile_get icon icon.png)"
+BACKGROUND_PATH="$PROFILE_DIR/$BACKGROUND"
+ICON_PATH=""
+if [ -n "$ICON" ] && [ -f "$PROFILE_DIR/$ICON" ]; then
+  ICON_PATH="$PROFILE_DIR/$ICON"
+fi
+
+echo "Perfil: $(basename "$PROFILE_DIR") -> $APP_BUNDLE (CFBundleName=$BUNDLE_NAME, id=$BUNDLE_ID)"
 
 # 1) Fonte: extrai o tarball pristino se a árvore não existir
 if [ ! -d "$SRC" ]; then
@@ -37,12 +69,19 @@ for p in "$ROOT"/patches/*.patch; do
   fi
 done
 
-# 3) Assets do launcher The Dig (fundo 1024x768 + fontes TTF) e zips de tema
-echo "Copiando assets do launcher The Dig..."
+# 3) Assets do perfil (fundo 1024x768, perfil/creditos) + fontes TTF nos 3 temas
+echo "Aplicando assets do perfil $(basename "$PROFILE_DIR") nos temas..."
 for theme in scummremastered scummmodern scummclassic; do
-  cp "$ROOT/assets/thedig_bg.png" "$SRC/gui/themes/$theme/thedig_bg.png"
-  cp "$ROOT/assets/FreeSansBold.ttf" "$SRC/gui/themes/$theme/FreeSansBold.ttf"
-  cp "$ROOT/assets/FreeSans.ttf" "$SRC/gui/themes/$theme/FreeSans.ttf"
+  theme_dir="$SRC/gui/themes/$theme"
+  rm -f "$theme_dir/game_profile.ini" "$theme_dir/game_credits.txt" "$theme_dir/thedig_bg.png"
+  cp "$PROFILE_DIR/profile.ini" "$theme_dir/game_profile.ini"
+  if [ -f "$PROFILE_DIR/credits.txt" ]; then
+    cp "$PROFILE_DIR/credits.txt" "$theme_dir/game_credits.txt"
+  fi
+  # Nome interno do bitmap no tema (referenciado pelos .stx e pelo launcher).
+  cp "$BACKGROUND_PATH" "$theme_dir/thedig_bg.png"
+  cp "$ROOT/assets/FreeSansBold.ttf" "$theme_dir/FreeSansBold.ttf"
+  cp "$ROOT/assets/FreeSans.ttf" "$theme_dir/FreeSans.ttf"
 done
 echo "Regenerando zips de tema..."
 (cd "$SRC/gui/themes" && \
@@ -50,7 +89,7 @@ echo "Regenerando zips de tema..."
   python3 scummtheme.py make scummmodern >/dev/null && \
   python3 scummtheme.py make scummclassic >/dev/null)
 
-mkdir -p "$BUILD"
+mkdir -p "$BUILD" "$OUT"
 cd "$BUILD"
 if [ ! -f config.mk ]; then
   unset SDKROOT
@@ -84,68 +123,67 @@ PATH="$ROOT/tools/toolbin:$PATH" make ios7bundle
 # O ios7bundle do upstream não substitui $(EXECUTABLE_NAME) (o Xcode faria isso).
 sed -i 's|\$(EXECUTABLE_NAME)|ScummVM|g' ScummVM.app/Info.plist
 
-# 4) Personalização do bundle: ícone Steam + CFBundleName = "The Dig"
-echo "Aplicando ícone personalizado e CFBundleName..."
-python3 - "$OUT/ScummVM.app" "$STEAM_ICON_URL" <<'PY'
-import plistlib, shutil, sys, os, urllib.request
-from PIL import Image
+# 4) Personalização do bundle: nome, bundle id, ícone e versão mínima
+echo "Aplicando identidade do perfil ao bundle..."
+python3 - "$BUILD/ScummVM.app" "$OUT/$APP_BUNDLE" "$BUNDLE_NAME" "$BUNDLE_ID" "$ICON_PATH" <<'PY'
+import os
+import plistlib
+import shutil
+import sys
 
-src_bundle = "ScummVM.app"
-dst_bundle = sys.argv[1]
-steam_url = sys.argv[2]
+src_bundle, dst_bundle, bundle_name, bundle_id, icon_path = sys.argv[1:6]
 
-# 4a) Baixa o ícone Steam se não existir localmente
-icon_cache = "/tmp/steam-icon-the-dig.png"
-if not os.path.exists(icon_cache):
-    print(f"Baixando ícone Steam de {steam_url} ...")
-    urllib.request.urlretrieve(steam_url, icon_cache)
+if icon_path and os.path.isfile(icon_path):
+    from PIL import Image
 
-# 4b) Gera todos os tamanhos de ícone necessários
-src_img = Image.open(icon_cache).convert("RGBA")
+    icon_paths = [
+        # iPhone/iPad universal
+        ("AppIcon29x29.png", 29, 1),
+        ("AppIcon29x29@2x.png", 29, 2),
+        ("AppIcon29x29@3x.png", 29, 3),
+        ("AppIcon40x40.png", 40, 1),
+        ("AppIcon40x40@2x.png", 40, 2),
+        ("AppIcon40x40@3x.png", 40, 3),
+        ("AppIcon60x60.png", 60, 1),
+        ("AppIcon60x60@2x.png", 60, 2),
+        ("AppIcon60x60@3x.png", 60, 3),
+        # iPad specific
+        ("AppIcon29x29~ipad.png", 29, 1),
+        ("AppIcon29x29@2x~ipad.png", 29, 2),
+        ("AppIcon40x40~ipad.png", 40, 1),
+        ("AppIcon40x40@2x~ipad.png", 40, 2),
+        ("AppIcon76x76~ipad.png", 76, 1),
+        ("AppIcon76x76@2x~ipad.png", 76, 2),
+        ("AppIcon83.5x83.5@2x~ipad.png", 83.5, 2),
+    ]
+    src_img = Image.open(icon_path).convert("RGBA")
+    for name, base, scale in icon_paths:
+        size = int(base * scale)
+        img = src_img.resize((size, size), Image.LANCZOS)
+        img.save(os.path.join(src_bundle, name), "PNG")
+        print("  %s (%dx%d)" % (name, size, size))
+else:
+    print("  sem icone de perfil; mantendo icones padrao do bundle")
 
-icons = [
-    # iPhone/iPad universal
-    ("AppIcon29x29.png", 29, 1),
-    ("AppIcon29x29@2x.png", 29, 2),
-    ("AppIcon29x29@3x.png", 29, 3),
-    ("AppIcon40x40.png", 40, 1),
-    ("AppIcon40x40@2x.png", 40, 2),
-    ("AppIcon40x40@3x.png", 40, 3),
-    ("AppIcon60x60.png", 60, 1),
-    ("AppIcon60x60@2x.png", 60, 2),
-    ("AppIcon60x60@3x.png", 60, 3),
-    # iPad specific
-    ("AppIcon29x29~ipad.png", 29, 1),
-    ("AppIcon29x29@2x~ipad.png", 29, 2),
-    ("AppIcon40x40~ipad.png", 40, 1),
-    ("AppIcon40x40@2x~ipad.png", 40, 2),
-    ("AppIcon76x76~ipad.png", 76, 1),
-    ("AppIcon76x76@2x~ipad.png", 76, 2),
-    ("AppIcon83.5x83.5@2x~ipad.png", 83.5, 2),
-]
+plist_path = os.path.join(src_bundle, "Info.plist")
+with open(plist_path, "rb") as f:
+    info = plistlib.load(f)
+info["CFBundleName"] = bundle_name
+info["CFBundleIdentifier"] = bundle_id
+info["MinimumOSVersion"] = "7.1"
+with open(plist_path, "wb") as f:
+    plistlib.dump(info, f, fmt=plistlib.FMT_XML, sort_keys=False)
+print("  CFBundleName=%s CFBundleIdentifier=%s" % (bundle_name, bundle_id))
 
-for name, base, scale in icons:
-    size = int(base * scale)
-    img = src_img.resize((size, size), Image.LANCZOS)
-    path = os.path.join(src_bundle, name)
-    img.save(path, "PNG")
-    print(f"  {name} ({size}x{size})")
-
-# 4c) Atualiza CFBundleName no Info.plist
-for plist_path in (src_bundle + "/Info.plist", dst_bundle + "/Info.plist"):
-    if os.path.exists(plist_path):
-        d = plistlib.load(open(plist_path, "rb"))
-        d["CFBundleName"] = "The Dig"
-        d["MinimumOSVersion"] = "7.1"
-        with open(plist_path, "wb") as f:
-            plistlib.dump(d, f, fmt=plistlib.FMT_XML, sort_keys=False)
-        print(f"  CFBundleName atualizado em {plist_path}")
-
-# 4d) Copia bundle final para out/
 shutil.rmtree(dst_bundle, ignore_errors=True)
+os.makedirs(os.path.dirname(dst_bundle), exist_ok=True)
 shutil.copytree(src_bundle, dst_bundle, symlinks=True)
-print(f"Bundle final copiado para {dst_bundle}")
+print("Bundle final copiado para %s" % dst_bundle)
 PY
 
-file "$OUT/ScummVM.app/ScummVM"
-echo "Pronto: $OUT/ScummVM.app"
+# 5) Arquivos iniciais derivados do perfil (Preferences/entitlements)
+python3 "$PROFILE_TOOL" "$PROFILE_DIR" preferences > "$OUT/Preferences"
+python3 "$PROFILE_TOOL" "$PROFILE_DIR" entitlements > "$OUT/entitlements.plist"
+
+file "$OUT/$APP_BUNDLE/ScummVM"
+echo "Pronto: $OUT/$APP_BUNDLE (perfil $(basename "$PROFILE_DIR"))"

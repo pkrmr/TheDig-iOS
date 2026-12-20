@@ -255,7 +255,7 @@
  
 -#if defined(_WIN32_WCE)
 +#if defined(THE_DIG_APP)
-+#include "gui/thedig-launcher.h"
++#include "gui/game-launcher.h"
 +#elif defined(_WIN32_WCE)
  #include "backends/platform/wince/CELauncherDialog.h"
  #elif defined(__DC__)
@@ -266,12 +266,12 @@
  
 -#if defined(_WIN32_WCE)
 +#if defined(THE_DIG_APP)
-+	GUI::TheDigLauncherDialog dlg;
++	GUI::GameLauncherDialog dlg;
 +#elif defined(_WIN32_WCE)
  	CELauncherDialog dlg;
  #elif defined(__DC__)
  	DCLauncherDialog dlg;
-@@ -590,8 +594,17 @@
+@@ -590,8 +594,19 @@
  
  			// Quit unless an error occurred, or Return to launcher was requested
  #ifndef FORCE_RTL
@@ -279,8 +279,10 @@
 -				break;
 +			if (result.getCode() == Common::kNoError && !g_system->getEventManager()->shouldRTL()) {
 +#if defined(THE_DIG_APP)
-+				// No app THE Dig: verifica se deve retornar ao menu
-+				bool returnToMenu = ConfMan.getBool("return_to_menu", "thedig");
++				// App com launcher dedicado: o dominio vem do perfil do jogo
++				// (game_profile.ini). Se return_to_menu estiver ligado, continua
++				// no loop para reabrir o launcher; senao encerra o app.
++				bool returnToMenu = ConfMan.getBool("return_to_menu", GUI::getGameLauncherDomain());
 +				if (!returnToMenu)
 +					break;  // Encerra o app
 +				// Senão continua o loop -> launcherDialog()
@@ -291,75 +293,114 @@
  #endif
  			// Reset RTL flag in case we want to load another engine
  			g_system->getEventManager()->resetRTL();
---- a/gui/ThemeEngine.cpp
-+++ b/gui/ThemeEngine.cpp
-@@ -925,7 +925,8 @@
- 		_vectorRenderer->blitSubSurfaceClip(bitmap, area, _clip);
+--- a/engines/dialogs.cpp
++++ b/engines/dialogs.cpp
+@@ -82,25 +82,57 @@
+ 	GUI::StaticTextWidget *version = new GUI::StaticTextWidget(this, "GlobalMenu.Version", gScummVMVersionDate);
+ 	version->setAlign(Graphics::kTextAlignCenter);
  
- 	Common::Rect dirtyRect = area;
--	dirtyRect.clip(_clip);
-+	if (!_clip.isEmpty())
-+		dirtyRect.clip(_clip);
- 	addDirtyRect(dirtyRect);
- }
+-	new GUI::ButtonWidget(this, "GlobalMenu.Resume", _("~R~esume"), 0, kPlayCmd, 'P');
++#ifdef THE_DIG_APP
++	// App dedicado em pt-BR: menu em jogo com rotulos do projeto.
++	// O botao "Menu principal" volta ao launcher dedicado (ver kRTLCmd).
++	const char *resumeLabel = "Continuar";
++	const char *loadLabel = "Carregar";
++	const char *saveLabel = "Salvar";
++	const char *optionsLabel = "Opções";
++	const char *helpLabel = "Ajuda";
++	const char *aboutLabel = "Sobre";
++#else
++	const char *resumeLabel = _("~R~esume");
++	const char *loadLabel = _("~L~oad");
++	const char *saveLabel = _("~S~ave");
++	const char *optionsLabel = _("~O~ptions");
++	const char *helpLabel = _("~H~elp");
++	const char *aboutLabel = _("~A~bout");
++#endif
  
---- a/gui/ThemeEngine.h
-+++ b/gui/ThemeEngine.h
-@@ -132,6 +132,8 @@
- 	kTextDataNormalFont,
- 	kTextDataTooltip,
- 	kTextDataConsole,
-+	kTextDataTheDig,
-+	kTextDataTheDigSmall,
- 	kTextDataMAX
- };
+-	_loadButton = new GUI::ButtonWidget(this, "GlobalMenu.Load", _("~L~oad"), 0, kLoadCmd);
++	new GUI::ButtonWidget(this, "GlobalMenu.Resume", resumeLabel, 0, kPlayCmd, 'P');
++
++	_loadButton = new GUI::ButtonWidget(this, "GlobalMenu.Load", loadLabel, 0, kLoadCmd);
+ 	_loadButton->setVisible(_engine->hasFeature(Engine::kSupportsLoadingDuringRuntime));
+ 	_loadButton->setEnabled(_engine->hasFeature(Engine::kSupportsLoadingDuringRuntime));
  
-@@ -222,6 +224,8 @@
- 		kFontStyleFixedItalic = 5,  ///< Fixed size italic font.
- 		kFontStyleTooltip = 6,      ///< Tiny console font
- 		kFontStyleConsole = 7,      ///< Debug console font
-+		kFontStyleTheDig = 8,       ///< Fonte grande do launcher do The Dig
-+		kFontStyleTheDigSmall = 9,  ///< Fonte pequena do launcher do The Dig
- 		kFontStyleMax
- 	};
+-	_saveButton = new GUI::ButtonWidget(this, "GlobalMenu.Save", _("~S~ave"), 0, kSaveCmd);
++	_saveButton = new GUI::ButtonWidget(this, "GlobalMenu.Save", saveLabel, 0, kSaveCmd);
+ 	_saveButton->setVisible(_engine->hasFeature(Engine::kSupportsSavingDuringRuntime));
+ 	_saveButton->setEnabled(_engine->hasFeature(Engine::kSupportsSavingDuringRuntime));
  
-@@ -361,6 +365,10 @@
- 			return kTextDataTooltip;
- 		if (font == kFontStyleConsole)
- 			return kTextDataConsole;
-+		if (font == kFontStyleTheDig)
-+			return kTextDataTheDig;
-+		if (font == kFontStyleTheDigSmall)
-+			return kTextDataTheDigSmall;
- 		return kTextDataDefault;
- 	}
+-	new GUI::ButtonWidget(this, "GlobalMenu.Options", _("~O~ptions"), 0, kOptionsCmd);
++	new GUI::ButtonWidget(this, "GlobalMenu.Options", optionsLabel, 0, kOptionsCmd);
  
---- a/gui/ThemeParser.cpp
-+++ b/gui/ThemeParser.cpp
-@@ -41,7 +41,9 @@
- 	{ kTextDataButton,			"text_button" },
- 	{ kTextDataNormalFont,		"text_normal" },
- 	{ kTextDataTooltip,			"tooltip_normal" },
--	{ kTextDataConsole,			"console" }
-+	{ kTextDataConsole,			"console" },
-+	{ kTextDataTheDig,			"text_thedig" },
-+	{ kTextDataTheDigSmall,		"text_thedig_small" }
- };
+ 	// The help button is disabled by default.
+ 	// To enable "Help", an engine needs to use a subclass of MainMenuDialog
+ 	// (at least for now, we might change how this works in the future).
+-	_helpButton = new GUI::ButtonWidget(this, "GlobalMenu.Help", _("~H~elp"), 0, kHelpCmd);
++	_helpButton = new GUI::ButtonWidget(this, "GlobalMenu.Help", helpLabel, 0, kHelpCmd);
+ 
+-	new GUI::ButtonWidget(this, "GlobalMenu.About", _("~A~bout"), 0, kAboutCmd);
++	new GUI::ButtonWidget(this, "GlobalMenu.About", aboutLabel, 0, kAboutCmd);
+ 
++#ifdef THE_DIG_APP
++	// App com launcher dedicado: o botao do menu em jogo volta ao launcher
++	// do jogo (menu principal), em vez de encerrar o app.
++	if (g_system->getOverlayWidth() > 320)
++		_rtlButton = new GUI::ButtonWidget(this, "GlobalMenu.RTL", "Menu principal", 0, kRTLCmd);
++	else
++		_rtlButton = new GUI::ButtonWidget(this, "GlobalMenu.RTL", "Menu", 0, kRTLCmd);
++	_rtlButton->setEnabled(_engine->hasFeature(Engine::kSupportsRTL));
++
++	// No app dedicado somente o SAIR do launcher encerra o aplicativo.
++	GUI::ButtonWidget *quitButton = new GUI::ButtonWidget(this, "GlobalMenu.Quit", _("~Q~uit"), 0, kQuitCmd);
++	quitButton->setVisible(false);
++	quitButton->setEnabled(false);
++#else
+ 	if (g_system->getOverlayWidth() > 320)
+ 		_rtlButton = new GUI::ButtonWidget(this, "GlobalMenu.RTL", _("~R~eturn to Launcher"), 0, kRTLCmd);
+ 	else
+@@ -109,6 +141,7 @@
  
  
---- a/gui/module.mk
-+++ b/gui/module.mk
-@@ -26,6 +26,7 @@
- 	ThemeLayout.o \
- 	ThemeParser.o \
- 	Tooltip.o \
-+	thedig-launcher.o \
- 	unknown-game-dialog.o \
- 	animation/Animation.o \
- 	animation/RepeatAnimationWrapper.o \
+ 	new GUI::ButtonWidget(this, "GlobalMenu.Quit", _("~Q~uit"), 0, kQuitCmd);
++#endif
+ 
+ 	_aboutDialog = new GUI::AboutDialog();
+ 	_optionsDialog = new ConfigDialog(_engine->hasFeature(Engine::kSupportsSubtitleOptions));
+@@ -157,7 +190,12 @@
+ 		break;
+ 	case kQuitCmd: {
+ 		Common::Event eventQ;
++#ifdef THE_DIG_APP
++		// Nunca encerra direto: volta ao menu principal do launcher.
++		eventQ.type = Common::EVENT_RTL;
++#else
+ 		eventQ.type = Common::EVENT_QUIT;
++#endif
+ 		g_system->getEventManager()->pushEvent(eventQ);
+ 		close();
+ 		}
+@@ -177,10 +215,17 @@
+ 	// Update labels when it might be needed
+ 	// FIXME: it might be better to declare GUI::StaticTextWidget::setLabel() virtual
+ 	// and to reimplement it in GUI::ButtonWidget to handle the hotkey.
++#ifdef THE_DIG_APP
++	if (g_system->getOverlayWidth() > 320)
++		_rtlButton->setLabel("Menu principal");
++	else
++		_rtlButton->setLabel("Menu");
++#else
+ 	if (g_system->getOverlayWidth() > 320)
+ 		_rtlButton->setLabel(_rtlButton->cleanupHotkey(_("~R~eturn to Launcher")));
+ 	else
+ 		_rtlButton->setLabel(_rtlButton->cleanupHotkey(_c("~R~eturn to Launcher", "lowres")));
++#endif
+ 
+ #ifndef DISABLE_FANCY_THEMES
+ 	if (g_gui.xmlEval()->getVar("Globals.ShowGlobalMenuLogo", 0) == 1 && g_gui.theme()->supportsImages()) {
 --- /dev/null
-+++ b/gui/thedig-launcher.cpp
-@@ -0,0 +1,1408 @@
++++ b/gui/game-launcher.cpp
+@@ -0,0 +1,1534 @@
 +/* ScummVM - Graphic Adventure Engine
 + *
 + * ScummVM is the legal property of its developers, whose names
@@ -398,18 +439,132 @@
 +
 +#include "gui/ThemeEngine.h"
 +#include "gui/gui-manager.h"
-+#include "gui/thedig-launcher.h"
++#include "gui/game-launcher.h"
 +
 +using Common::ConfigManager;
 +
 +namespace GUI {
 +
-+// Caminho dos dados do jogo The Dig (versão PT-BR) no iPad/iPhone.
-+static const char *const kGameDataPath = "/var/mobile/Library/ScummVM/Games/TheDig/DIG";
-+
 +// Espaço de desenho de referência (4:3, paisagem), escalado para o overlay.
 +static const int kDesignW = 1024;
 +static const int kDesignH = 768;
++
++// ---------------------------------------------------------------------------
++// Perfil do jogo (game_profile.ini empacotado no tema)
++// ---------------------------------------------------------------------------
++// O launcher é genérico: título, domínio do ScummVM, caminho dos dados,
++// opções de GUI, arquivos obrigatórios, idioma e créditos vêm do perfil,
++// permitindo gerar apps dedicados para outros jogos sem alterar o código.
++// Os defaults abaixo reproduzem o The Dig (PT-BR) caso o arquivo não exista.
++
++namespace {
++
++struct GameProfile {
++	Common::String domain;
++	Common::String gameid;
++	Common::String description;
++	Common::String gamePath;
++	Common::String guiOptions;
++	Common::String requiredFiles;
++	Common::String language;
++	Common::String gameTitle;
++	Common::String credits;
++
++	GameProfile()
++		: domain("thedig"), gameid("dig"), description("The Dig (PT-BR)"),
++		  gamePath("/var/mobile/Library/ScummVM/Games/TheDig/DIG"),
++		  guiOptions("sndNoMIDI lang_Portuguese (Brazil)"),
++		  requiredFiles("DIG.EXE,LANGUAGE.BND"),
++		  language("Português (Brasil)"), gameTitle("THE DIG") {}
++};
++
++static void splitProfileLines(const Common::String &text, Common::Array<Common::String> &lines) {
++	const char *p = text.c_str();
++	const uint len = text.size();
++	uint start = 0;
++	for (uint i = 0; i <= len; ++i) {
++		if (i == len || p[i] == '\n') {
++			uint end = i;
++			if (end > start && p[end - 1] == '\r')
++				--end;
++			lines.push_back(Common::String(p + start, end - start));
++			start = i + 1;
++		}
++	}
++}
++
++static void parseProfileIni(const Common::String &text, GameProfile &profile) {
++	Common::Array<Common::String> lines;
++	splitProfileLines(text, lines);
++	for (uint i = 0; i < lines.size(); ++i) {
++		Common::String line = lines[i];
++		if (i == 0 && line.size() >= 3 &&
++		    (byte)line[0] == 0xEF && (byte)line[1] == 0xBB && (byte)line[2] == 0xBF) {
++			line.erase(0, 3);
++		}
++		line.trim();
++		if (line.empty() || line.firstChar() == '#' || line.firstChar() == ';')
++			continue;
++		const char *eq = strchr(line.c_str(), '=');
++		if (!eq)
++			continue;
++		Common::String key(line.c_str(), (uint)(eq - line.c_str()));
++		Common::String value(eq + 1);
++		key.trim();
++		value.trim();
++		if (key == "domain" && !value.empty())
++			profile.domain = value;
++		else if (key == "gameid" && !value.empty())
++			profile.gameid = value;
++		else if (key == "description" && !value.empty())
++			profile.description = value;
++		else if (key == "game_path" && !value.empty())
++			profile.gamePath = value;
++		else if (key == "guioptions" && !value.empty())
++			profile.guiOptions = value;
++		else if (key == "required_files")
++			profile.requiredFiles = value;
++		else if (key == "language")
++			profile.language = value;
++		else if (key == "game_title" && !value.empty())
++			profile.gameTitle = value;
++	}
++}
++
++static const GameProfile &getGameProfile() {
++	static GameProfile profile;
++	static bool loaded = false;
++	if (!loaded) {
++		loaded = true;
++		if (g_gui.theme()) {
++			Common::String ini;
++			if (g_gui.theme()->readThemeFile("game_profile.ini", ini))
++				parseProfileIni(ini, profile);
++			Common::String credits;
++			if (g_gui.theme()->readThemeFile("game_credits.txt", credits)) {
++				credits.trim();
++				if (!credits.empty())
++					profile.credits = credits;
++			}
++		}
++		if (profile.credits.empty()) {
++			profile.credits = "Engine: ScummVM (scummvm.org)\n"
++			                  "Software livre mantido por sua comunidade\n"
++			                  "\nObrigado por jogar!";
++		}
++	}
++	return profile;
++}
++
++static const Common::String &gameDomain() {
++	return getGameProfile().domain;
++}
++
++} // namespace
++
++const Common::String &getGameLauncherDomain() {
++	return gameDomain();
++}
 +
 +static const int kSaveRows = 6;
 +
@@ -434,7 +589,7 @@
 +	return (level * 256 + 5) / 10;
 +}
 +
-+TheDigLauncherDialog::TheDigLauncherDialog()
++GameLauncherDialog::GameLauncherDialog()
 +	: Dialog(0, 0, 320, 200),
 +	  _screen(kScreenMain), _focus(0), _pressed(-1), _pressedZone(0),
 +	  _hover(-1), _quitArmed(false),
@@ -457,32 +612,39 @@
 +	GUI::GuiManager::instance()._launched = true;
 +}
 +
-+TheDigLauncherDialog::~TheDigLauncherDialog() {
++GameLauncherDialog::~GameLauncherDialog() {
 +	if (_canvas.getPixels())
 +		_canvas.free();
 +	if (_background.getPixels())
 +		_background.free();
 +}
 +
-+void TheDigLauncherDialog::ensureTarget() {
++void GameLauncherDialog::ensureTarget() {
 +	// Garante que o domínio de configuração do jogo exista, com os
 +	// valores padrão do app dedicado ao The Dig.
-+	ConfMan.addGameDomain("thedig");
++	const GameProfile &profile = getGameProfile();
++	ConfMan.addGameDomain(profile.domain);
 +
-+	if (!ConfMan.hasKey("gameid", "thedig"))
-+		ConfMan.set("gameid", "dig", "thedig");
-+	if (!ConfMan.hasKey("description", "thedig"))
-+		ConfMan.set("description", "The Dig (PT-BR)", "thedig");
-+	if (!ConfMan.hasKey("path", "thedig"))
-+		ConfMan.set("path", kGameDataPath, "thedig");
-+	if (!ConfMan.hasKey("guioptions", "thedig"))
-+		ConfMan.set("guioptions", "sndNoMIDI lang_Portuguese (Brazil)", "thedig");
-+	if (!ConfMan.hasKey("subtitles", "thedig"))
-+		ConfMan.setBool("subtitles", true, "thedig");
-+	if (!ConfMan.hasKey("speech_mute", "thedig"))
-+		ConfMan.setBool("speech_mute", false, "thedig");
-+	if (!ConfMan.hasKey("return_to_menu", "thedig"))
-+		ConfMan.setBool("return_to_menu", true, "thedig");
++	if (!ConfMan.hasKey("gameid", profile.domain))
++		ConfMan.set("gameid", profile.gameid, profile.domain);
++	if (!ConfMan.hasKey("description", profile.domain))
++		ConfMan.set("description", profile.description, profile.domain);
++	if (!ConfMan.hasKey("path", profile.domain))
++		ConfMan.set("path", profile.gamePath, profile.domain);
++	if (!ConfMan.hasKey("guioptions", profile.domain))
++		ConfMan.set("guioptions", profile.guiOptions, profile.domain);
++	if (!ConfMan.hasKey("subtitles", gameDomain()))
++		ConfMan.setBool("subtitles", true, gameDomain());
++	if (!ConfMan.hasKey("speech_mute", gameDomain()))
++		ConfMan.setBool("speech_mute", false, gameDomain());
++	if (!ConfMan.hasKey("return_to_menu", gameDomain()))
++		ConfMan.setBool("return_to_menu", true, gameDomain());
++	// Padrões de áudio do launcher: 192/256 = 8/10 nos três volumes.
++	static const char *const volumeKeys[] = { "music_volume", "sfx_volume", "speech_volume" };
++	for (uint i = 0; i < ARRAYSIZE(volumeKeys); ++i) {
++		if (!ConfMan.hasKey(volumeKeys[i], gameDomain()))
++			ConfMan.setInt(volumeKeys[i], 192, gameDomain());
++	}
 +
 +	// O domínio do jogo pode conter sobras de instalações antigas do ScummVM
 +	// (ex.: gfx_mode=2xsai). Gráficos são configurados no domínio global do
@@ -492,8 +654,8 @@
 +		"gfx_mode", "filtering", "aspect_ratio", "stretch_mode", "fullscreen"
 +	};
 +	for (uint i = 0; i < ARRAYSIZE(conflictingKeys); ++i) {
-+		if (ConfMan.hasKey(conflictingKeys[i], "thedig"))
-+			ConfMan.removeKey(conflictingKeys[i], "thedig");
++		if (ConfMan.hasKey(conflictingKeys[i], gameDomain()))
++			ConfMan.removeKey(conflictingKeys[i], gameDomain());
 +	}
 +
 +	// Padrões gráficos do aplicativo (domínio global).
@@ -504,8 +666,8 @@
 +	}
 +}
 +
-+bool TheDigLauncherDialog::checkGameData() {
-+	const Common::String path = ConfMan.get("path", "thedig");
++bool GameLauncherDialog::checkGameData() {
++	const Common::String path = ConfMan.get("path", gameDomain());
 +	if (path.empty())
 +		return false;
 +
@@ -513,47 +675,63 @@
 +	if (!dir.exists() || !dir.isDirectory())
 +		return false;
 +
++	Common::String required = getGameProfile().requiredFiles;
++	required.trim();
++	if (required.empty())
++		return true;
++
 +	Common::FSList files;
 +	if (!dir.getChildren(files, Common::FSNode::kListAll))
 +		return false;
 +
-+	bool hasExe = false, hasLanguage = false;
-+	for (Common::FSList::const_iterator i = files.begin(), end = files.end(); i != end; ++i) {
-+		const Common::String name = i->getName();
-+		if (name.equalsIgnoreCase("DIG.EXE"))
-+			hasExe = true;
-+		else if (name.equalsIgnoreCase("LANGUAGE.BND"))
-+			hasLanguage = true;
-+	}
++	// required_files pode listar varios nomes separados por virgula.
++	Common::String rest = required;
++	while (!rest.empty()) {
++		const char *comma = strchr(rest.c_str(), ',');
++		Common::String wanted(rest.c_str(), comma ? (uint)(comma - rest.c_str()) : rest.size());
++		wanted.trim();
++		rest = comma ? Common::String(comma + 1) : Common::String();
++		if (wanted.empty())
++			continue;
 +
-+	return hasExe && hasLanguage;
++		bool found = false;
++		for (Common::FSList::const_iterator i = files.begin(), end = files.end(); i != end; ++i) {
++			if (i->getName().equalsIgnoreCase(wanted)) {
++				found = true;
++				break;
++			}
++		}
++		if (!found)
++			return false;
++	}
++	return true;
 +}
 +
 +// ---------------------------------------------------------------------------
 +// Geometria e superfícies
 +// ---------------------------------------------------------------------------
 +
-+int TheDigLauncherDialog::sx(int x) const {
++int GameLauncherDialog::sx(int x) const {
 +	return _offX + (int)(x * _scale + 0.5f);
 +}
 +
-+int TheDigLauncherDialog::sy(int y) const {
++int GameLauncherDialog::sy(int y) const {
 +	return _offY + (int)(y * _scale + 0.5f);
 +}
 +
-+Common::Rect TheDigLauncherDialog::scaledRect(int x, int y, int w, int h) const {
++Common::Rect GameLauncherDialog::scaledRect(int x, int y, int w, int h) const {
 +	return Common::Rect(sx(x), sy(y), sx(x + w), sy(y + h));
 +}
 +
-+bool TheDigLauncherDialog::isPointIn(const Common::Rect &r, int x, int y) const {
++bool GameLauncherDialog::isPointIn(const Common::Rect &r, int x, int y) const {
 +	return r.width() > 0 && r.height() > 0 && x >= r.left && x < r.right && y >= r.top && y < r.bottom;
 +}
 +
-+uint32 TheDigLauncherDialog::colorRGB(byte r, byte g, byte b) const {
++uint32 GameLauncherDialog::colorRGB(byte r, byte g, byte b) const {
 +	return _canvas.format.RGBToColor(r, g, b);
 +}
 +
-+void TheDigLauncherDialog::createSurfaces() {
++void GameLauncherDialog::createSurfaces() {
 +	const Graphics::PixelFormat fmt = g_gui.theme()->getPixelFormat();
 +	_canvasW = _w;
 +	_canvasH = _h;
@@ -566,7 +744,7 @@
 +	_surfacesReady = (_canvas.getPixels() != nullptr && _background.getPixels() != nullptr);
 +}
 +
-+void TheDigLauncherDialog::buildBackground() {
++void GameLauncherDialog::buildBackground() {
 +	const Graphics::PixelFormat fmt = g_gui.theme()->getPixelFormat();
 +
 +	if (_background.getPixels())
@@ -639,7 +817,7 @@
 +	}
 +}
 +
-+void TheDigLauncherDialog::reconfigure() {
++void GameLauncherDialog::reconfigure() {
 +	_w = g_gui.getWidth();
 +	_h = g_gui.getHeight();
 +	_scale = MIN((float)_w / (float)kDesignW, (float)_h / (float)kDesignH);
@@ -652,7 +830,7 @@
 +	rebuildItems();
 +}
 +
-+void TheDigLauncherDialog::reflowLayout() {
++void GameLauncherDialog::reflowLayout() {
 +	Dialog::reflowLayout();
 +	reconfigure();
 +	requestRedraw();
@@ -662,7 +840,7 @@
 +// Montagem das telas e navegação
 +// ---------------------------------------------------------------------------
 +
-+void TheDigLauncherDialog::rebuildItems() {
++void GameLauncherDialog::rebuildItems() {
 +	_items.clear();
 +	_scrollUpRect = Common::Rect();
 +	_scrollDownRect = Common::Rect();
@@ -781,7 +959,7 @@
 +		_focus = 0;
 +}
 +
-+void TheDigLauncherDialog::setScreen(Screen screen) {
++void GameLauncherDialog::setScreen(Screen screen) {
 +	_screen = screen;
 +	_focus = 0;
 +	_pressed = -1;
@@ -803,17 +981,17 @@
 +	requestRedraw();
 +}
 +
-+void TheDigLauncherDialog::setNotice(const Common::String &msg) {
++void GameLauncherDialog::setNotice(const Common::String &msg) {
 +	_notice = msg;
 +	requestRedraw();
 +}
 +
-+void TheDigLauncherDialog::requestRedraw() {
++void GameLauncherDialog::requestRedraw() {
 +	if (isVisible())
 +		g_gui.scheduleTopDialogRedraw();
 +}
 +
-+void TheDigLauncherDialog::focusItem(int index) {
++void GameLauncherDialog::focusItem(int index) {
 +	if (_items.empty())
 +		return;
 +	if (index < 0)
@@ -839,7 +1017,7 @@
 +	requestRedraw();
 +}
 +
-+int TheDigLauncherDialog::nextEnabled(int from, int direction) const {
++int GameLauncherDialog::nextEnabled(int from, int direction) const {
 +	const int n = (int)_items.size();
 +	if (n == 0)
 +		return -1;
@@ -853,7 +1031,7 @@
 +	return from;
 +}
 +
-+int TheDigLauncherDialog::itemAt(int x, int y) const {
++int GameLauncherDialog::itemAt(int x, int y) const {
 +	for (int i = 0; i < (int)_items.size(); ++i) {
 +		const Item &it = _items[i];
 +		if (!it.enabled || it.rect.width() <= 0)
@@ -864,7 +1042,7 @@
 +	return -1;
 +}
 +
-+int TheDigLauncherDialog::subZoneAt(const Item &item, int x, int y) const {
++int GameLauncherDialog::subZoneAt(const Item &item, int x, int y) const {
 +	if (item.kind == kItemSlider || item.kind == kItemCycler) {
 +		if (isPointIn(item.minusRect, x, y))
 +			return 1;
@@ -877,7 +1055,7 @@
 +	return 0;
 +}
 +
-+void TheDigLauncherDialog::adjustPendingVolume(int &level, int delta) {
++void GameLauncherDialog::adjustPendingVolume(int &level, int delta) {
 +	level += delta;
 +	if (level < 0)
 +		level = 0;
@@ -885,7 +1063,7 @@
 +		level = 10;
 +}
 +
-+void TheDigLauncherDialog::cyclePendingGfxMode(int delta) {
++void GameLauncherDialog::cyclePendingGfxMode(int delta) {
 +	const int n = (int)_gfxModeNames.size();
 +	if (n <= 0)
 +		return;
@@ -894,7 +1072,7 @@
 +		_gfxModeIndex += n;
 +}
 +
-+void TheDigLauncherDialog::activateItem(int index, int zone) {
++void GameLauncherDialog::activateItem(int index, int zone) {
 +	if (index < 0 || index >= (int)_items.size())
 +		return;
 +	const Item it = _items[index];
@@ -1003,12 +1181,12 @@
 +// Configuração e saves
 +// ---------------------------------------------------------------------------
 +
-+void TheDigLauncherDialog::loadPendingOptions() {
-+	_musicLevel = confVolumeToLevel(ConfMan.getInt("music_volume", "thedig"));
-+	_sfxLevel = confVolumeToLevel(ConfMan.getInt("sfx_volume", "thedig"));
-+	_speechLevel = confVolumeToLevel(ConfMan.getInt("speech_volume", "thedig"));
++void GameLauncherDialog::loadPendingOptions() {
++	_musicLevel = confVolumeToLevel(ConfMan.getInt("music_volume", gameDomain()));
++	_sfxLevel = confVolumeToLevel(ConfMan.getInt("sfx_volume", gameDomain()));
++	_speechLevel = confVolumeToLevel(ConfMan.getInt("speech_volume", gameDomain()));
 +
-+	_optSubtitles = ConfMan.getBool("subtitles", "thedig");
++	_optSubtitles = ConfMan.getBool("subtitles", gameDomain());
 +	_optFilter = ConfMan.hasKey("filtering", ConfigManager::kApplicationDomain)
 +	                 ? ConfMan.getBool("filtering", ConfigManager::kApplicationDomain)
 +	                 : true;
@@ -1039,7 +1217,7 @@
 +	}
 +}
 +
-+void TheDigLauncherDialog::resetPendingOptions() {
++void GameLauncherDialog::resetPendingOptions() {
 +	_musicLevel = 8;
 +	_sfxLevel = 8;
 +	_speechLevel = 8;
@@ -1056,12 +1234,12 @@
 +	}
 +}
 +
-+void TheDigLauncherDialog::applyPendingOptions() {
-+	ConfMan.setInt("music_volume", levelToConfVolume(_musicLevel), "thedig");
-+	ConfMan.setInt("sfx_volume", levelToConfVolume(_sfxLevel), "thedig");
-+	ConfMan.setInt("speech_volume", levelToConfVolume(_speechLevel), "thedig");
-+	ConfMan.setBool("subtitles", _optSubtitles, "thedig");
-+	ConfMan.setBool("speech_mute", false, "thedig");
++void GameLauncherDialog::applyPendingOptions() {
++	ConfMan.setInt("music_volume", levelToConfVolume(_musicLevel), gameDomain());
++	ConfMan.setInt("sfx_volume", levelToConfVolume(_sfxLevel), gameDomain());
++	ConfMan.setInt("speech_volume", levelToConfVolume(_speechLevel), gameDomain());
++	ConfMan.setBool("subtitles", _optSubtitles, gameDomain());
++	ConfMan.setBool("speech_mute", false, gameDomain());
 +
 +	const Common::String mode = (_gfxModeIndex >= 0 && _gfxModeIndex < (int)_gfxModeNames.size())
 +	                                ? _gfxModeNames[_gfxModeIndex]
@@ -1076,15 +1254,15 @@
 +		"gfx_mode", "filtering", "aspect_ratio", "stretch_mode", "fullscreen"
 +	};
 +	for (uint i = 0; i < ARRAYSIZE(conflictingKeys); ++i) {
-+		if (ConfMan.hasKey(conflictingKeys[i], "thedig"))
-+			ConfMan.removeKey(conflictingKeys[i], "thedig");
++		if (ConfMan.hasKey(conflictingKeys[i], gameDomain()))
++			ConfMan.removeKey(conflictingKeys[i], gameDomain());
 +	}
 +
 +	ConfMan.flushToDisk();
 +	applyGraphicsToSystem();
 +}
 +
-+void TheDigLauncherDialog::applyGraphicsToSystem() {
++void GameLauncherDialog::applyGraphicsToSystem() {
 +	const Common::String mode = ConfMan.get("gfx_mode", ConfigManager::kApplicationDomain);
 +	const bool aspect = ConfMan.getBool("aspect_ratio", ConfigManager::kApplicationDomain);
 +	const bool filtering = ConfMan.getBool("filtering", ConfigManager::kApplicationDomain);
@@ -1115,22 +1293,22 @@
 +	g_gui.checkScreenChange();
 +}
 +
-+void TheDigLauncherDialog::reloadSaves() {
++void GameLauncherDialog::reloadSaves() {
 +	_saves.clear();
 +
 +	const Plugin *plugin = nullptr;
-+	EngineMan.findGame("dig", &plugin);
++	EngineMan.findGame(getGameProfile().gameid, &plugin);
 +	if (!plugin)
 +		return;
 +
 +	const MetaEngine &meta = plugin->get<MetaEngine>();
 +	const Common::String oldDomain = ConfMan.getActiveDomainName();
 +
-+	ConfMan.setActiveDomain("thedig");
-+	SaveStateList list = meta.listSaves("thedig");
++	ConfMan.setActiveDomain(gameDomain());
++	SaveStateList list = meta.listSaves(gameDomain().c_str());
 +	for (SaveStateList::const_iterator i = list.begin(); i != list.end(); ++i) {
 +		const int slot = i->getSaveSlot();
-+		const SaveStateDescriptor info = meta.querySaveMetaInfos("thedig", slot);
++		const SaveStateDescriptor info = meta.querySaveMetaInfos(gameDomain().c_str(), slot);
 +		if (info.getSaveSlot() != slot)
 +			continue; // save inválido/corrompido: não listar
 +
@@ -1165,33 +1343,33 @@
 +	}
 +}
 +
-+void TheDigLauncherDialog::openLoadScreen() {
++void GameLauncherDialog::openLoadScreen() {
 +	reloadSaves();
 +	_loadScroll = 0;
 +	setScreen(kScreenLoad);
 +}
 +
-+void TheDigLauncherDialog::openOptionsScreen() {
++void GameLauncherDialog::openOptionsScreen() {
 +	loadPendingOptions();
 +	setScreen(kScreenOptions);
 +}
 +
-+void TheDigLauncherDialog::startGame() {
++void GameLauncherDialog::startGame() {
 +	ensureTarget();
-+	ConfMan.setActiveDomain("thedig");
++	ConfMan.setActiveDomain(gameDomain());
 +	if (ConfMan.hasKey("save_slot", ConfigManager::kTransientDomain))
 +		ConfMan.removeKey("save_slot", ConfigManager::kTransientDomain);
-+	if (ConfMan.hasKey("save_slot", "thedig"))
-+		ConfMan.removeKey("save_slot", "thedig");
++	if (ConfMan.hasKey("save_slot", gameDomain()))
++		ConfMan.removeKey("save_slot", gameDomain());
 +	ConfMan.flushToDisk();
 +
 +	setResult(0);
 +	close();
 +}
 +
-+void TheDigLauncherDialog::loadSlot(int slot) {
++void GameLauncherDialog::loadSlot(int slot) {
 +	ensureTarget();
-+	ConfMan.setActiveDomain("thedig");
++	ConfMan.setActiveDomain(gameDomain());
 +	ConfMan.setInt("save_slot", slot, ConfigManager::kTransientDomain);
 +	ConfMan.flushToDisk();
 +
@@ -1199,7 +1377,7 @@
 +	close();
 +}
 +
-+void TheDigLauncherDialog::loadMostRecent() {
++void GameLauncherDialog::loadMostRecent() {
 +	reloadSaves();
 +	if (_saves.empty()) {
 +		setNotice("Nenhum jogo salvo encontrado.");
@@ -1212,7 +1390,7 @@
 +// Eventos (toque e teclado)
 +// ---------------------------------------------------------------------------
 +
-+void TheDigLauncherDialog::handleKeyDown(Common::KeyState state) {
++void GameLauncherDialog::handleKeyDown(Common::KeyState state) {
 +	if (!_notice.empty()) {
 +		_notice.clear();
 +		requestRedraw();
@@ -1256,11 +1434,11 @@
 +	Dialog::handleKeyDown(state);
 +}
 +
-+void TheDigLauncherDialog::handleKeyUp(Common::KeyState state) {
++void GameLauncherDialog::handleKeyUp(Common::KeyState state) {
 +	Dialog::handleKeyUp(state);
 +}
 +
-+void TheDigLauncherDialog::handleMouseDown(int x, int y, int button, int clickCount) {
++void GameLauncherDialog::handleMouseDown(int x, int y, int button, int clickCount) {
 +	if (button != 1)
 +		return;
 +
@@ -1304,7 +1482,7 @@
 +	requestRedraw();
 +}
 +
-+void TheDigLauncherDialog::handleMouseUp(int x, int y, int button, int clickCount) {
++void GameLauncherDialog::handleMouseUp(int x, int y, int button, int clickCount) {
 +	if (button != 1)
 +		return;
 +
@@ -1356,7 +1534,7 @@
 +	}
 +}
 +
-+void TheDigLauncherDialog::handleMouseMoved(int x, int y, int button) {
++void GameLauncherDialog::handleMouseMoved(int x, int y, int button) {
 +	const int idx = itemAt(x, y);
 +	if (idx != _hover)
 +		_hover = idx;
@@ -1366,7 +1544,7 @@
 +// Ciclo de vida do diálogo
 +// ---------------------------------------------------------------------------
 +
-+void TheDigLauncherDialog::open() {
++void GameLauncherDialog::open() {
 +	Dialog::open();
 +
 +	ConfMan.setActiveDomain("");
@@ -1382,12 +1560,12 @@
 +	applyGraphicsToSystem();
 +}
 +
-+void TheDigLauncherDialog::close() {
++void GameLauncherDialog::close() {
 +	ConfMan.flushToDisk();
 +	Dialog::close();
 +}
 +
-+void TheDigLauncherDialog::drawDialog(DrawLayer layerToDraw) {
++void GameLauncherDialog::drawDialog(DrawLayer layerToDraw) {
 +	if (!isVisible())
 +		return;
 +
@@ -1431,7 +1609,7 @@
 +// Desenho
 +// ---------------------------------------------------------------------------
 +
-+void TheDigLauncherDialog::fillRect(const Common::Rect &r, uint32 color) {
++void GameLauncherDialog::fillRect(const Common::Rect &r, uint32 color) {
 +	if (r.width() <= 0 || r.height() <= 0)
 +		return;
 +	Common::Rect clipped(r);
@@ -1440,7 +1618,7 @@
 +		_canvas.fillRect(clipped, color);
 +}
 +
-+void TheDigLauncherDialog::frameRect(const Common::Rect &r, uint32 color, int thickness) {
++void GameLauncherDialog::frameRect(const Common::Rect &r, uint32 color, int thickness) {
 +	if (r.width() <= 0 || r.height() <= 0 || thickness <= 0)
 +		return;
 +	fillRect(Common::Rect(r.left, r.top, r.right, r.top + thickness), color);
@@ -1449,14 +1627,14 @@
 +	fillRect(Common::Rect(r.right - thickness, r.top, r.right, r.bottom), color);
 +}
 +
-+void TheDigLauncherDialog::drawDiamond(int cx, int cy, int radius, uint32 color) {
++void GameLauncherDialog::drawDiamond(int cx, int cy, int radius, uint32 color) {
 +	for (int dy = -radius; dy <= radius; ++dy) {
 +		const int half = radius - ABS(dy);
 +		fillRect(Common::Rect(cx - half, cy + dy, cx + half + 1, cy + dy + 1), color);
 +	}
 +}
 +
-+void TheDigLauncherDialog::drawTriangle(int cx, int cy, int size, bool up, uint32 color) {
++void GameLauncherDialog::drawTriangle(int cx, int cy, int size, bool up, uint32 color) {
 +	for (int i = 0; i < size; ++i) {
 +		const int half = i;
 +		const int y = up ? (cy - size / 2 + i) : (cy + size / 2 - i);
@@ -1464,7 +1642,7 @@
 +	}
 +}
 +
-+void TheDigLauncherDialog::drawTextCentered(const Common::String &text, const Common::Rect &r, uint32 color, bool big) {
++void GameLauncherDialog::drawTextCentered(const Common::String &text, const Common::Rect &r, uint32 color, bool big) {
 +	if (text.empty())
 +		return;
 +	const Graphics::Font *font = g_gui.theme()->getFont(big ? ThemeEngine::kFontStyleTheDig : ThemeEngine::kFontStyleTheDigSmall);
@@ -1475,7 +1653,7 @@
 +	font->drawString(&_canvas, utf8Text, r.left, y, r.width(), color, Graphics::kTextAlignCenter);
 +}
 +
-+void TheDigLauncherDialog::drawTextLeft(const Common::String &text, const Common::Rect &r, uint32 color, bool big) {
++void GameLauncherDialog::drawTextLeft(const Common::String &text, const Common::Rect &r, uint32 color, bool big) {
 +	if (text.empty())
 +		return;
 +	const Graphics::Font *font = g_gui.theme()->getFont(big ? ThemeEngine::kFontStyleTheDig : ThemeEngine::kFontStyleTheDigSmall);
@@ -1486,7 +1664,7 @@
 +	font->drawString(&_canvas, utf8Text, r.left, y, r.width(), color, Graphics::kTextAlignLeft);
 +}
 +
-+void TheDigLauncherDialog::drawTextRight(const Common::String &text, const Common::Rect &r, uint32 color, bool big) {
++void GameLauncherDialog::drawTextRight(const Common::String &text, const Common::Rect &r, uint32 color, bool big) {
 +	if (text.empty())
 +		return;
 +	const Graphics::Font *font = g_gui.theme()->getFont(big ? ThemeEngine::kFontStyleTheDig : ThemeEngine::kFontStyleTheDigSmall);
@@ -1497,7 +1675,7 @@
 +	font->drawString(&_canvas, utf8Text, r.left, y, r.width(), color, Graphics::kTextAlignRight);
 +}
 +
-+void TheDigLauncherDialog::drawPanel(const Common::Rect &panel) {
++void GameLauncherDialog::drawPanel(const Common::Rect &panel) {
 +	fillRect(panel, colorRGB(11, 13, 27));
 +
 +	Common::Rect top(panel.left, panel.top, panel.right, panel.top + MAX(1, panel.height() / 3));
@@ -1513,7 +1691,7 @@
 +	drawDiamond(panel.right - 1, panel.bottom - 1, 5, colorRGB(224, 182, 88));
 +}
 +
-+void TheDigLauncherDialog::drawMainScreen() {
++void GameLauncherDialog::drawMainScreen() {
 +	_panel = scaledRect(302, 238, 420, 432);
 +	drawPanel(_panel);
 +
@@ -1533,7 +1711,7 @@
 +	drawTextCentered(hint, scaledRect(322, 626, 380, 28), hintColor, false);
 +}
 +
-+void TheDigLauncherDialog::drawLoadScreen() {
++void GameLauncherDialog::drawLoadScreen() {
 +	_panel = scaledRect(152, 104, 720, 552);
 +	drawPanel(_panel);
 +
@@ -1568,7 +1746,7 @@
 +	}
 +}
 +
-+void TheDigLauncherDialog::drawOptionsScreen() {
++void GameLauncherDialog::drawOptionsScreen() {
 +	_panel = scaledRect(102, 70, 820, 612);
 +	drawPanel(_panel);
 +
@@ -1579,47 +1757,36 @@
 +	drawTextLeft("CONTROLES", scaledRect(122, 488, 400, 24), colorRGB(224, 182, 98), false);
 +	drawTextLeft("Toque, setas, Enter e Escape", scaledRect(122, 512, 600, 24), colorRGB(196, 180, 146), false);
 +	drawTextLeft("IDIOMA", scaledRect(122, 540, 400, 24), colorRGB(224, 182, 98), false);
-+	drawTextLeft("Jogo e legendas: Português (Brasil)", scaledRect(122, 564, 700, 24), colorRGB(196, 180, 146), false);
++	if (!getGameProfile().language.empty())
++		drawTextLeft("Jogo e legendas: " + getGameProfile().language, scaledRect(122, 564, 700, 24), colorRGB(196, 180, 146), false);
 +
 +	if (!_notice.empty())
 +		drawTextCentered(_notice, scaledRect(122, 656, 780, 22), colorRGB(255, 208, 120), false);
 +}
 +
-+void TheDigLauncherDialog::drawCreditsScreen() {
++void GameLauncherDialog::drawCreditsScreen() {
++	const GameProfile &profile = getGameProfile();
 +	_panel = scaledRect(172, 84, 680, 612);
 +	drawPanel(_panel);
 +
 +	drawTextCentered("CRÉDITOS", scaledRect(192, 98, 640, 44), colorRGB(255, 214, 126), true);
-+	drawTextCentered("THE DIG", scaledRect(192, 150, 640, 40), colorRGB(244, 224, 166), true);
++	drawTextCentered(profile.gameTitle, scaledRect(192, 150, 640, 40), colorRGB(244, 224, 166), true);
 +
-+	static const char *const kLines[] = {
-+		"Jogo original: LucasArts (1995)",
-+		"Design e roteiro:",
-+		"Sean Clark, Brian Moriarty e Orson Scott Card",
-+		"Trilha sonora: Michael Land",
-+		"",
-+		"Engine: ScummVM (scummvm.org)",
-+		"Software livre mantido por sua comunidade",
-+		"",
-+		"Launcher, tema e interface deste aplicativo:",
-+		"Projeto TheDig-iOS - dedicado ao The Dig no iPad",
-+		"Versão em português (Brasil) instalada neste dispositivo",
-+		"",
-+		"Obrigado por jogar!"
-+	};
++	Common::Array<Common::String> lines;
++	splitProfileLines(profile.credits, lines);
 +
 +	int y = 202;
-+	for (uint i = 0; i < ARRAYSIZE(kLines); ++i) {
-+		if (kLines[i][0] == '\0') {
++	for (uint i = 0; i < lines.size(); ++i) {
++		if (lines[i].empty()) {
 +			y += 16;
 +			continue;
 +		}
-+		drawTextCentered(kLines[i], scaledRect(192, y, 640, 26), colorRGB(210, 196, 164), false);
++		drawTextCentered(lines[i], scaledRect(192, y, 640, 26), colorRGB(210, 196, 164), false);
 +		y += 28;
 +	}
 +}
 +
-+void TheDigLauncherDialog::drawItems() {
++void GameLauncherDialog::drawItems() {
 +	for (int i = 0; i < (int)_items.size(); ++i) {
 +		const Item &it = _items[i];
 +		if (it.rect.width() <= 0 || it.rect.height() <= 0)
@@ -1643,7 +1810,7 @@
 +	}
 +}
 +
-+void TheDigLauncherDialog::drawButtonItem(const Item &item, bool focused, bool pressed) {
++void GameLauncherDialog::drawButtonItem(const Item &item, bool focused, bool pressed) {
 +	byte fillR = 21, fillG = 25, fillB = 46;
 +	byte borderR = 104, borderG = 84, borderB = 44;
 +	byte textR = 232, textG = 220, textB = 186;
@@ -1682,7 +1849,7 @@
 +	drawTextCentered(item.label, item.rect, colorRGB(textR, textG, textB), item.big);
 +}
 +
-+void TheDigLauncherDialog::drawSaveItem(const Item &item, bool focused, bool pressed) {
++void GameLauncherDialog::drawSaveItem(const Item &item, bool focused, bool pressed) {
 +	const uint32 fill = focused ? colorRGB(48, 34, 18) : colorRGB(17, 20, 38);
 +	fillRect(item.rect, fill);
 +	if (focused)
@@ -1702,7 +1869,7 @@
 +	drawTextRight(item.value, valRect, colorRGB(176, 162, 128), false);
 +}
 +
-+void TheDigLauncherDialog::drawRowItem(const Item &item, bool focused, bool pressed) {
++void GameLauncherDialog::drawRowItem(const Item &item, bool focused, bool pressed) {
 +	const uint32 fill = focused ? colorRGB(46, 34, 20) : colorRGB(17, 20, 38);
 +	fillRect(item.rect, fill);
 +	frameRect(item.rect, focused ? colorRGB(240, 188, 86) : colorRGB(56, 50, 38), focused ? 2 : 1);
@@ -1769,8 +1936,8 @@
 +
 +} // End of namespace GUI
 --- /dev/null
-+++ b/gui/thedig-launcher.h
-@@ -0,0 +1,234 @@
++++ b/gui/game-launcher.h
+@@ -0,0 +1,241 @@
 +/* ScummVM - Graphic Adventure Engine
 + *
 + * ScummVM is the legal property of its developers, whose names
@@ -1793,8 +1960,8 @@
 + *
 + */
 +
-+#ifndef GUI_THEDIG_LAUNCHER_H
-+#define GUI_THEDIG_LAUNCHER_H
++#ifndef GUI_GAME_LAUNCHER_H
++#define GUI_GAME_LAUNCHER_H
 +
 +#include "common/array.h"
 +#include "common/rect.h"
@@ -1807,7 +1974,14 @@
 +namespace GUI {
 +
 +/**
-+ * Launcher dedicado do The Dig para o app iOS.
++ * Dominio de configuracao do jogo do perfil ativo (lido de
++ * game_profile.ini, empacotado no tema). Usado pelo loop principal
++ * para decidir se volta ao launcher dedicado.
++ */
++const Common::String &getGameLauncherDomain();
++
++/**
++ * Launcher dedicado para apps iOS de um unico jogo ScummVM.
 + *
 + * Nao e o launcher generico do ScummVM: nao mostra a lista de jogos nem
 + * exige cadastro de targets. O app abre direto neste dialogo, desenhado
@@ -1823,10 +1997,10 @@
 + * Aceita toque (ativacao somente se pressionar e soltar no mesmo item)
 + * e teclado (setas, Enter/Espaco, Escape).
 + */
-+class TheDigLauncherDialog : public Dialog {
++class GameLauncherDialog : public Dialog {
 +public:
-+	TheDigLauncherDialog();
-+	virtual ~TheDigLauncherDialog();
++	GameLauncherDialog();
++	virtual ~GameLauncherDialog();
 +
 +	virtual void reflowLayout();
 +	virtual void handleKeyDown(Common::KeyState state);
@@ -2005,6 +2179,119 @@
 +} // End of namespace GUI
 +
 +#endif
+--- a/gui/module.mk
++++ b/gui/module.mk
+@@ -26,6 +26,7 @@
+ 	ThemeLayout.o \
+ 	ThemeParser.o \
+ 	Tooltip.o \
++	game-launcher.o \
+ 	unknown-game-dialog.o \
+ 	animation/Animation.o \
+ 	animation/RepeatAnimationWrapper.o \
+--- a/gui/ThemeEngine.cpp
++++ b/gui/ThemeEngine.cpp
+@@ -575,6 +575,33 @@
+ 	return true;
+ }
+ 
++bool ThemeEngine::readThemeFile(const Common::String &filename, Common::String &out) const {
++	out.clear();
++
++	Common::ArchiveMemberList members;
++	_themeFiles.listMatchingMembers(members, filename);
++	for (Common::ArchiveMemberList::const_iterator i = members.begin(), end = members.end(); i != end; ++i) {
++		Common::SeekableReadStream *stream = (*i)->createReadStream();
++		if (!stream)
++			continue;
++
++		const uint32 size = stream->size();
++		if (size > 0) {
++			char *buf = (char *)malloc(size + 1);
++			if (buf) {
++				stream->read(buf, size);
++				buf[size] = '\0';
++				out = Common::String(buf);
++				free(buf);
++			}
++		}
++		delete stream;
++		return true;
++	}
++
++	return false;
++}
++
+ bool ThemeEngine::addBitmap(const Common::String &filename) {
+ 	// Nothing has to be done if the bitmap already has been loaded.
+ 	Graphics::Surface *surf = _bitmaps[filename];
+@@ -925,7 +952,8 @@
+ 		_vectorRenderer->blitSubSurfaceClip(bitmap, area, _clip);
+ 
+ 	Common::Rect dirtyRect = area;
+-	dirtyRect.clip(_clip);
++	if (!_clip.isEmpty())
++		dirtyRect.clip(_clip);
+ 	addDirtyRect(dirtyRect);
+ }
+ 
+--- a/gui/ThemeEngine.h
++++ b/gui/ThemeEngine.h
+@@ -132,6 +132,8 @@
+ 	kTextDataNormalFont,
+ 	kTextDataTooltip,
+ 	kTextDataConsole,
++	kTextDataTheDig,
++	kTextDataTheDigSmall,
+ 	kTextDataMAX
+ };
+ 
+@@ -222,6 +224,8 @@
+ 		kFontStyleFixedItalic = 5,  ///< Fixed size italic font.
+ 		kFontStyleTooltip = 6,      ///< Tiny console font
+ 		kFontStyleConsole = 7,      ///< Debug console font
++		kFontStyleTheDig = 8,       ///< Fonte grande do launcher do The Dig
++		kFontStyleTheDigSmall = 9,  ///< Fonte pequena do launcher do The Dig
+ 		kFontStyleMax
+ 	};
+ 
+@@ -361,6 +365,10 @@
+ 			return kTextDataTooltip;
+ 		if (font == kFontStyleConsole)
+ 			return kTextDataConsole;
++		if (font == kFontStyleTheDig)
++			return kTextDataTheDig;
++		if (font == kFontStyleTheDigSmall)
++			return kTextDataTheDigSmall;
+ 		return kTextDataDefault;
+ 	}
+ 
+@@ -552,6 +560,12 @@
+ 		return _bitmaps.contains(name) ? _bitmaps[name] : 0;
+ 	}
+ 
++	/**
++	 * Le um arquivo de texto empacotado no tema ativo (ex.: game_profile.ini
++	 * e game_credits.txt usados pelo launcher dedicado).
++	 */
++	bool readThemeFile(const Common::String &filename, Common::String &out) const;
++
+ 	Graphics::TransparentSurface *getAlphaBitmap(const Common::String &name) {
+ 		return _abitmaps.contains(name) ? _abitmaps[name] : 0;
+ 	}
+--- a/gui/ThemeParser.cpp
++++ b/gui/ThemeParser.cpp
+@@ -41,7 +41,9 @@
+ 	{ kTextDataButton,			"text_button" },
+ 	{ kTextDataNormalFont,		"text_normal" },
+ 	{ kTextDataTooltip,			"tooltip_normal" },
+-	{ kTextDataConsole,			"console" }
++	{ kTextDataConsole,			"console" },
++	{ kTextDataTheDig,			"text_thedig" },
++	{ kTextDataTheDigSmall,		"text_thedig_small" }
+ };
+ 
+ 
 --- a/gui/themes/scummclassic/classic_gfx.stx
 +++ b/gui/themes/scummclassic/classic_gfx.stx
 @@ -40,6 +40,16 @@
@@ -2373,3 +2660,14 @@
  	<dialog name = 'Browser' overlays = 'screen' inset = '8' shading = 'dim'>
  		<layout type = 'vertical' padding = '8, 8, 0, 4'>
  			<widget name = 'Headline'
+--- a/gui/themes/scummtheme.py
++++ b/gui/themes/scummtheme.py
+@@ -5,7 +5,7 @@
+ import os
+ import zipfile
+ 
+-THEME_FILE_EXTENSIONS = ('.stx', '.bmp', '.fcc', '.ttf', '.png')
++THEME_FILE_EXTENSIONS = ('.stx', '.bmp', '.fcc', '.ttf', '.png', '.ini', '.txt')
+ 
+ def buildTheme(themeName):
+ 	if not os.path.isdir(themeName) or not os.path.isfile(os.path.join(themeName, "THEMERC")):

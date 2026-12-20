@@ -1,102 +1,175 @@
-# The Dig no iPad 4 (iOS 8.4.1, armv7s) — ScummVM 2.1.0 nativo
+# Launcher dedicado do The Dig no iPad 4 (iOS 8.4.1, armv7s) — ScummVM 2.1.0 nativo
 
-Porte do **The Dig** (versão DOS em pt-BR da ISO `the_dig.iso`) para rodar nativamente
-no iPad 4 jailbreakado, sem emulação de PC e sem Mac/Xcode. O jogo roda pelo
-**ScummVM 2.1.0** compilado localmente em Linux para `armv7`, usando o backend nativo
-`ios7` (UIKit + OpenGL ES 2 + AudioToolbox/CoreAudio, **sem SDL**), com apenas o
-engine **SCUMM** e o subengine **v7/v8** habilitados.
+App iOS dedicado a um jogo do **ScummVM 2.1.0** (por padrão, **The Dig** em pt-BR),
+rodando nativamente no iPad 4 jailbreakado sem emulação de PC e sem Mac/Xcode. O
+ScummVM é compilado localmente em Linux para `armv7`, usa o backend nativo `ios7`
+(UIKit + OpenGL ES 2 + AudioToolbox/CoreAudio, **sem SDL**) e roda o jogo em segundo
+plano atrás de um launcher próprio. A mesma base gera launchers exclusivos para outros
+jogos ScummVM trocando apenas um perfil em `profiles/<slug>/`.
 
 ## Estado
 
-- [x] ScummVM 2.1.0 baixado e extraído em `src/scummvm-2.1.0/`.
-- [x] Libs pré-compiladas do `scummvm-ios7-libs-v2.zip` extraídas em `libs/` (`include/`, `lib/`).
+- [x] ScummVM 2.1.0 extraído em `src/scummvm-2.1.0/` (tarball oficial, não versionado no git).
+- [x] Libs pré-compiladas do `scummvm-ios7-libs-v2.zip` em `libs/` (`include/`, `lib/`).
 - [x] Wrappers iOS em `tools/` (`clang++-ios`, `clang-ios`, `toolbin/ld`, `toolbin/ldid` no-op).
-- [x] `configure` + `make -j16 iphone` concluídos sem erros → binário **Mach-O armv7**,
-      PIE, `LC_VERSION_MIN_IPHONEOS 7.1`, SDK 9.3, 3,8 MB (stripped).
-- [x] `out/ScummVM.app/` empacotado (8,1 MB): `Info.plist` corrigido,
-      `CFBundleIdentifier=org.scummvm.scummvm`, `CFBundleExecutable=ScummVM`,
-      `MinimumOSVersion=7.1`, ícones, launch images, temas, `fonts.dat`, `translations.dat`.
-- [x] Dados do The Dig extraídos da ISO em `gamedata/DIG/` (631 MB, 76 arquivos em `DIG/` + 60 em `DIG/VIDEO/`).
-      `DIG/DIG.LA0` MD5 `d8323015ecb8b10bf53474f6e6b0ae33` (bate com `scumm-md5.h`);
-      `DIG/LANGUAGE.BND` (228.772 bytes) detectado como **Português (Brasil) / PT_BRA**.
-- [x] `out/Preferences` inicial com o target `[thedig]` pronto (aponta para
-      `/var/mobile/Library/ScummVM/Games/TheDig/DIG`).
-- [x] `out/entitlements.plist` e `tools/ipad-deploy.sh` prontos.
-- [x] **Instalação e teste no iPad — SUCESSO:** `ScummVM.app` instalado em
-      `/var/mobile/Applications/ScummVM.app` (symlink em `/Applications/ScummVM.app`),
-      assinado on-device (`ldid -S`, entitlement `org.scummvm.scummvm`), com os dados
-      em `/var/mobile/Library/ScummVM/Games/TheDig/DIG/` e `Preferences` apontando
-      para eles. O jogo **The Dig (PT-BR)** abre e roda.
-      Detalhes: o `ldid` exige a sintaxe sem espaço (`ldid -Sarquivo.plist binário`).
-
-### v0.3.0 — launcher completo (desenho próprio) + menu do jogo
-
-- [x] **Launcher dedicado do The Dig** (`gui/thedig-launcher.{h,cpp}`), no lugar do
-      launcher genérico do ScummVM, desenhado por conta própria em surface 1024x768
-      (4:3) com `thedig_bg.png` + painel escuro, bordas douradas e fontes TTF
-      (`FreeSansBold.ttf`/`FreeSans.ttf` via FreeType). Sem widgets/layouts XML.
+- [x] Binário **Mach-O armv7**, PIE, `LC_VERSION_MIN_IPHONEOS 7.1`, SDK 9.3.
+- [x] `out/ScummVM.app/` (perfil `thedig`): `CFBundleName=The Dig`,
+      `CFBundleIdentifier=org.scummvm.scummvm`, `MinimumOSVersion=7.1`,
+      ícone, temas, `fonts.dat`, `translations.dat`.
+- [x] Dados do The Dig extraídos da ISO em `gamedata/DIG/` (631 MB, 76 arquivos em
+      `DIG/` + 60 em `DIG/VIDEO/`). `DIG/DIG.LA0` MD5
+      `d8323015ecb8b10bf53474f6e6b0ae33`; `DIG/LANGUAGE.BND` detectado como
+      **Português (Brasil) / PT_BRA**.
+- [x] **Instalado e rodando no iPad:** `/var/mobile/Applications/ScummVM.app`
+      (symlink em `/Applications/ScummVM.app`), assinado on-device (`ldid -S`,
+      entitlement `org.scummvm.scummvm`), dados em
+      `/var/mobile/Library/ScummVM/Games/TheDig/DIG/`.
+- [x] **Launcher próprio (`GUI::GameLauncherDialog`)**: tela 1024x768 (4:3) desenhada
+      em surface própria com fundo do jogo + painel escuro, bordas douradas, fontes TTF
+      (`FreeSansBold.ttf`/`FreeSans.ttf` via FreeType) e fallback BDF. Sem widgets ou
+      layouts XML do launcher genérico do ScummVM.
 - [x] Menu principal com exatamente 6 opções: **NOVO JOGO**, **CONTINUAR**,
       **CARREGAR JOGO**, **OPÇÕES**, **CRÉDITOS** e **SAIR** (confirmação em dois toques).
 - [x] **CONTINUAR** carrega o save válido mais recente (ordena por data/hora do
-      cabeçalho, não presume slot 0). **CARREGAR JOGO** lista os saves válidos do
-      domínio `thedig` (slot, descrição, data/hora, rolagem e Voltar).
+      cabeçalho, não presume slot 0). **CARREGAR JOGO** lista os saves do domínio do
+      jogo (slot, descrição, data/hora, rolagem e Voltar).
 - [x] **OPÇÕES** em tela própria: Áudio (música/efeitos/voz 0–10), Legendas,
-      Gráficos (modo gráfico com todos os modos reais de
-      `g_system->getSupportedGraphicsModes()`, incluindo `sharp_bilinear`, filtro de
-      textura e correção 4:3), Controles e Idioma; Restaurar padrões / Aplicar / Cancelar.
+      Gráficos (todos os modos reais de `g_system->getSupportedGraphicsModes()`,
+      incluindo `sharp_bilinear`, filtro de textura e correção 4:3), Controles e
+      Idioma; **Restaurar padrões** / **Aplicar** / **Cancelar**.
       Padrões: volumes 192 (8/10), legendas ligadas, `speech_mute=false`,
       `gfx_mode=sharp_bilinear`, `filtering=true`, `aspect_ratio=true`.
-- [x] **CRÉDITOS** em tela própria (The Dig, LucasArts, ScummVM e o launcher do projeto).
+- [x] **CRÉDITOS** em tela própria (texto de `credits.txt` do perfil).
 - [x] Toque (ativa só ao pressionar e soltar no mesmo item/subzona) + teclado
       (setas, Enter/Espaço, Escape), destaque do item focado e feedback de pressionado.
-- [x] O domínio `[thedig]` grava `return_to_menu=true`; ao terminar o jogo o app
-      volta ao launcher. Só **SAIR** encerra o aplicativo.
-- [x] Chaves gráficas conflitantes em `[thedig]` (sobras de instalações antigas,
-      ex.: `gfx_mode=2xsai`) são removidas; os gráficos vivem no domínio global
-      `[scummvm]`, garantindo que o jogo use o modo escolhido no launcher.
+- [x] Teclado virtual do iPad removido do backend `ios7` (o jogo não usa teclado).
+- [x] **Voltar ao menu principal durante o jogo:** gesto de dois dedos para baixo
+      abre o menu em jogo do ScummVM, com botões em pt-BR e **Menu principal**, que
+      retorna ao launcher dedicado. O botão de sair do menu em jogo fica oculto;
+      somente **SAIR** no launcher encerra o app.
 - [x] **Modo gráfico `sharp_bilinear`** no backend `ios7`: shader GLES2 que comprime
-      o filtro bilinear para a grade de texels de origem, sem scaler de CPU. Todos os
-      scalers de `s_supportedGraphicsModes[]` continuam disponíveis (none, 2xsai,
-      super2xsai, supereagle, advmame2x/3x, hq2x/3x, tv2x, dotmatrix, sharp_bilinear).
-- [x] `tools/build-ios.sh` extrai o tarball pristino (sha256), aplica
-      `patches/*.patch`, copia `assets/` (fundo 1024x768 + fontes) para os três temas,
-      regenera os zips de tema e empacota o bundle com `CFBundleName=The Dig` e ícone.
+      o filtro bilinear para a grade de texels de origem, sem scaler de CPU.
+- [x] **Perfis de jogo** em `profiles/<slug>/` (`profile.ini`, fundo 1024x768,
+      créditos e ícone opcional): o launcher, o bundle iOS e o deploy vêm do perfil,
+      permitindo vários apps dedicados lado a lado usando o mesmo ScummVM em segundo
+      plano. Perfil padrão: `profiles/thedig`; modelo: `profiles/_template`.
 - [x] `patches/0002-thedig-launcher-graphics.patch` regenerado a partir da fonte
-      atual (tarball pristine + 0001) e reativado no build.
+      pristina + alterações atuais e validado com `patch --dry-run`.
 
-## Launcher do The Dig (v0.3.0)
+## Launcher dedicado e perfis
 
-O app é dedicado ao The Dig: ao abrir, mostra o launcher próprio
-(`GUI::TheDigLauncherDialog`) em vez da lista genérica de jogos do ScummVM.
-O desenho é feito num `Graphics::Surface` do tamanho do overlay (1024x768 no iPad 4),
-com hit-testing manual para toque/mouse e navegação por teclado.
+O app é dedicado a um único jogo: ao abrir, mostra o launcher próprio
+(`GUI::GameLauncherDialog`, `gui/game-launcher.{h,cpp}`) em vez da lista genérica de
+jogos do ScummVM. O desenho é feito num `Graphics::Surface` do tamanho do overlay
+(1024x768 no iPad 4), com hit-testing manual para toque/mouse e navegação por teclado.
 
-- **NOVO JOGO** — garante o target `[thedig]` no `Preferences`
-  (`gameid=dig`, `path=/var/mobile/Library/ScummVM/Games/TheDig/DIG`,
-  `guioptions=sndNoMIDI lang_Portuguese (Brazil)`, `return_to_menu=true`),
-  limpa `save_slot` e inicia o jogo do começo.
-- **CONTINUAR** — carrega o save válido mais recente via
-  `MetaEngine::listSaves("thedig")` + `querySaveMetaInfos` (data e hora).
-- **CARREGAR JOGO** — lista própria de saves do domínio `thedig`
-  (`/var/mobile/Library/ScummVM/Savegames/thedig.s##`), com rolagem.
-- **OPÇÕES** — valores de áudio/legendas gravados em `[thedig]` e opções gráficas
-  em `[scummvm]`, aplicados com `beginGFXTransaction`/`setGraphicsMode`/
-  `setFeatureState`/`endGFXTransaction`; **CANCELAR** descarta, **APLICAR** grava.
-- **CRÉDITOS** — tela própria com informações do jogo, engine e launcher.
-- **SAIR** — encerra o app (com confirmação no segundo toque).
+O comportamento vem de `game_profile.ini` e `game_credits.txt`, empacotados dentro
+dos três zips de tema (`gui/themes/scumm{modern,classic,remastered}.zip`) a partir de
+`profiles/<slug>/`:
 
-Gestos do backend `ios7` continuam valendo no jogo (dois dedos para baixo = menu,
-dois dedos para cima = arrastar, etc.). O menu global tem "Return to Launcher",
-que volta para este launcher reaplicando as opções gráficas; ao fim do jogo o app
-também retorna ao launcher.
+- `domain` — domínio do jogo no `Preferences` (ex.: `thedig`).
+- `gameid` — id do engine ScummVM (ex.: `dig`).
+- `description` — descrição do target no ScummVM.
+- `game_path` — pasta dos dados do jogo no iPad.
+- `guioptions` — opções do engine (ex.: `sndNoMIDI lang_Portuguese (Brazil)`).
+- `required_files` — arquivos que devem existir em `game_path` para liberar o jogo
+  (separados por vírgula; vazio = só a pasta precisa existir).
+- `language` — texto mostrado em OPÇÕES na linha "Jogo e legendas: ...".
+- `game_title` — título grande da tela CRÉDITOS.
+- `bundle_name`, `bundle_id`, `app_bundle` — identidade do bundle iOS.
+- `background`, `icon` — fundo 1024x768 e ícone quadrado opcional (relativos à pasta
+  do perfil).
+- `local_game_data` — pasta local no computador enviada para `game_path` no deploy.
 
-Detalhes técnicos do shader (`backends/platform/ios7/ios7_video.mm`): o fragment
-shader ganha os uniforms `Enhanced` (0/1), `TextureSize` (dimensões POT reais da
-textura de tela) e `SharpScale` (razão entre o retângulo desenhado e a resolução
-do jogo, ex. 2048/320=6,4 e 1536/200=7,68). Com `Enhanced=1`, a coordenada é
-"encolhida" para a grade de texels (`f = clamp((fract(p)-0.5)*SharpScale+0.5, 0, 1)`),
-comprimindo o blend bilinear para ~1 pixel de saída. Overlay (GUI) e cursor do
-mouse sempre usam `Enhanced=0`.
+O launcher garante o domínio do jogo em `Preferences` com `gameid`, `description`,
+`path`, `guioptions`, `return_to_menu=true`, `speech_mute=false`, `subtitles=true` e
+volumes padrão 192; remove chaves gráficas conflitantes desse domínio e mantém as
+opções gráficas no domínio global `[scummvm]`. O `return_to_menu=true` faz o loop
+principal reabrir o launcher ao fim do jogo ou ao escolher **Menu principal**.
+
+### Menu em jogo (voltar ao menu principal)
+
+Durante o jogo, o gesto de **dois dedos para baixo** abre o menu em jogo do ScummVM
+(no app dedicado os rótulos principais ficam em pt-BR: **Continuar**, **Carregar**,
+**Salvar**, **Opções**, **Ajuda**, **Sobre** e **Menu principal**). **Menu principal**
+encerra o jogo atual de forma limpa e volta ao launcher dedicado, onde se pode iniciar
+outro jogo/carregar um save ou usar **SAIR** para encerrar o aplicativo. O botão de
+sair do menu em jogo não é exibido.
+
+## Criar launcher para outro jogo ScummVM
+
+1. Copie `profiles/_template/` para `profiles/<slug>/`.
+2. Edite `profiles/<slug>/profile.ini` com os dados do jogo (`domain`, `gameid`,
+   `description`, `game_path`, `guioptions`, `required_files`, `language`,
+   `game_title`, `bundle_name`, `bundle_id`, `app_bundle`, `local_game_data`).
+   Use um `bundle_id` e um `app_bundle` únicos por jogo para instalar vários apps
+   lado a lado no iPad.
+3. Coloque em `profiles/<slug>/`:
+   - `background.png` — imagem **1024x768** (4:3), de preferência uma arte do jogo
+     escurecida pelo próprio launcher;
+   - `credits.txt` — créditos em pt-BR (uma linha por linha; linhas vazias viram
+     espaçamento);
+   - `icon.png` — ícone quadrado (opcional; sem ele o bundle mantém o ícone padrão).
+4. Baixe/coloque os dados do jogo na pasta indicada em `local_game_data`
+   (ex.: `gamedata/MEUJOGO/`).
+5. Compile, instale e rode:
+
+```bash
+./tools/build-ios.sh profiles/<slug>
+./tools/ipad-deploy.sh all profiles/<slug>
+```
+
+`./tools/build-ios.sh` sem argumento continua gerando o app do `profiles/thedig`
+(`out/ScummVM.app`). O script valida o perfil (incluindo PNG 1024x768), copia
+`profile.ini`, `credits.txt` e o fundo para os três temas, regenera os zips,
+recompila o ScummVM (o binário é compartilhado, com `THE_DIG_APP=1` ativando o
+launcher dedicado) e gera `out/<app_bundle>` com `CFBundleName`/`CFBundleIdentifier`
+do perfil, além de `out/Preferences` e `out/entitlements.plist` iniciais.
+
+`./tools/ipad-deploy.sh all profiles/<slug>` envia `out/<app_bundle>` para
+`/var/mobile/Applications/<app_bundle>` (symlink em `/Applications/<app_bundle>`),
+assina on-device com `ldid -S` usando o entitlement do `bundle_id` do perfil, instala
+`Preferences` somente se ainda não existir (preserva o arquivo com os domínios/saves
+já existentes), envia `local_game_data` para `game_path` e roda `uicache`. Para
+enviar só o app ou só os dados: `./tools/ipad-deploy.sh app [perfil]` ou
+`./tools/ipad-deploy.sh data [perfil]`.
+
+Observações:
+- O `Preferences` é compartilhado por todos os apps ScummVM do dispositivo; cada
+  perfil usa seu próprio `domain`, então saves e opções ficam separados por domínio.
+- Os arquivos de fonte (`assets/FreeSans*.ttf`) e o código do launcher/engine são
+  compartilhados; cada perfil só define identidade, assets visuais e dados do jogo.
+- O texto do menu do launcher é fixo em pt-BR; os rótulos do menu em jogo do app
+  dedicado também estão em pt-BR.
+
+## Detalhes técnicos
+
+- **Fundo do launcher:** `profiles/<slug>/<background>` é copiado para os temas como
+  `thedig_bg.png` (nome interno referenciado pelos `.stx` e por
+  `g_gui.theme()->getBitmap("thedig_bg.png")`). O launcher escurece a arte e desenha
+  o painel por cima; fallback de cor sólida se o bitmap não existir.
+- **Fix da tela escura:** `ThemeEngine::drawBitmap` só recorta o `dirtyRect` quando
+  `_clip` não está vazio; sem isso o `drawSurface` do launcher não chegava ao overlay.
+- **Fontes/accentuação:** os textos do launcher são convertidos para
+  `Common::U32String` via `Common::convertUtf8ToUtf32()` antes de
+  `font->drawString()`.
+- **Shader `sharp_bilinear`** (`backends/platform/ios7/ios7_video.mm`): uniforms
+  `Enhanced` (0/1), `TextureSize` (dimensões POT reais da textura de tela) e
+  `SharpScale` (razão entre o retângulo desenhado e a resolução do jogo). Com
+  `Enhanced=1`, a coordenada é encolhida para a grade de texels
+  (`f = clamp((fract(p)-0.5)*SharpScale+0.5, 0, 1)`), comprimindo o blend bilinear para
+  ~1 pixel de saída. Overlay (GUI) e cursor do mouse sempre usam `Enhanced=0`.
+- **Sem teclado virtual:** `ios7_video.mm` não instancia `SoftKeyboard`, não instala
+  os gestos de pinça/teclado e `showKeyboard`/`hideKeyboard` são no-op
+  (`_keyboardVisible = NO`).
+- **Menu em jogo:** `engines/dialogs.cpp` (`MainMenuDialog`) é adaptado sob
+  `THE_DIG_APP`: botão **Menu principal** (`kRTLCmd` -> `EVENT_RTL`), botão de sair
+  oculto e `kQuitCmd` também redirecionado para `EVENT_RTL` (somente o **SAIR** do
+  launcher encerra o processo). O retorno ao launcher reaplica as opções gráficas.
+- **Patches:** `patches/0001-ports-bz2.patch` (libbz2 do SDK) e
+  `patches/0002-thedig-launcher-graphics.patch` (launcher, perfil em runtime,
+  fontes/accentuação, shader e ajustes do backend ios7). O `build-ios.sh` extrai o
+  tarball pristino se `src/scummvm-2.1.0/` não existir e aplica os patches uma vez.
 
 ## Dependências
 
@@ -116,21 +189,26 @@ não entram no link.
 ## Build (reproduzir)
 
 ```bash
-./tools/build-ios.sh
+./tools/build-ios.sh                    # perfil padrão profiles/thedig
+./tools/build-ios.sh profiles/<slug>    # outro perfil
 ```
 
 O script é reprodutível a partir do zero:
 
-1. Se `src/scummvm-2.1.0/` não existir, extrai `src/scummvm-2.1.0.tar.gz`
+1. Lê e valida o perfil; padrão `profiles/thedig` (ou `profiles/_template` como base).
+2. Se `src/scummvm-2.1.0/` não existir, extrai `src/scummvm-2.1.0.tar.gz`
    (sha256 `e5bd10b19d048fbaee17c58fef261528b1a910039583d3705c5ac7ef3164c1f8` —
    fonte oficial, não versionada no git).
-2. Aplica os patches de `patches/` uma única vez (já aplicados são ignorados;
-   conflitar = erro): `0001-ports-bz2.patch` (libbz2 do SDK) e
-   `0002-thedig-launcher-graphics.patch` (launcher próprio, fontes, gráficos e backend ios7).
-3. Copia os assets de `assets/` (fundo 1024x768 e fontes TTF) para os três temas e
-   regenera os zips de tema (`gui/themes/scummtheme.py make ...`).
-4. `configure` (somente na primeira vez; estado em `build/`) + `make iphone` +
-   `make ios7bundle` → `out/ScummVM.app`.
+3. Aplica os patches de `patches/` uma única vez (já aplicados são ignorados;
+   conflitar = erro).
+4. Copia `profile.ini` -> `game_profile.ini`, `credits.txt` -> `game_credits.txt`,
+   o fundo do perfil -> `thedig_bg.png` e as fontes de `assets/` para os três temas;
+   regenera os zips (`gui/themes/scummtheme.py make ...`).
+5. `configure` (somente na primeira vez; estado em `build/`) + `make iphone` +
+   `make ios7bundle`.
+6. Ajusta `CFBundleName`/`CFBundleIdentifier`/`MinimumOSVersion`, gera os ícones a
+   partir do ícone do perfil (se existir), copia para `out/<app_bundle>` e gera
+   `out/Preferences` e `out/entitlements.plist`.
 
 Detalhes do toolchain:
 - `tools/clang++-ios` / `tools/clang-ios`: `/usr/bin/clang++` com
@@ -147,31 +225,33 @@ Detalhes do toolchain:
 ## Instalação no iPad
 
 ```bash
-./tools/ipad-deploy.sh        # app + dados + config + ldid + uicache
-# ou: ./tools/ipad-deploy.sh app | ./tools/ipad-deploy.sh data
+./tools/ipad-deploy.sh                      # app + dados do perfil thedig
+./tools/ipad-deploy.sh app                  # só app (perfil thedig)
+./tools/ipad-deploy.sh data                 # só dados (perfil thedig)
+./tools/ipad-deploy.sh all profiles/<slug>  # app + dados de outro perfil
 ```
 
-O script:
+O script (perfil em `tools/profilelib.py`):
 1. Sobe `iproxy 2222 22` (usbmuxd precisa reconhecer o iPad; `idevice_id -l` deve listar).
-2. Envia `out/ScummVM.app` para `/var/mobile/Applications/ScummVM.app`
-   (partição de dados; `/Applications` é symlink para lá).
-3. Assina on-device: `ldid -S /var/tmp/TheDig-entitlements.plist .../ScummVM`
-   (entitlement `application-identifier=org.scummvm.scummvm`, `get-task-allow=false`).
+2. Envia `out/<app_bundle>` para `/var/mobile/Applications/<app_bundle>`
+   (partição de dados; `/Applications/<app_bundle>` é symlink para lá).
+3. Assina on-device: `ldid -S/var/tmp/<app_bundle>-entitlements.plist .../ScummVM`
+   (entitlement `application-identifier=<bundle_id do perfil>`, `get-task-allow=false`).
 4. Cria `/var/mobile/Library/ScummVM/{Games,Savegames}` e, se não houver `Preferences`,
-   instala o `out/Preferences` inicial.
-5. Envia `gamedata/DIG/` para `/var/mobile/Library/ScummVM/Games/TheDig/DIG/` (sshd + tar).
+   instala o `Preferences` inicial do perfil; se já existir, preserva.
+5. Envia `local_game_data` para `game_path` (ssh + tar).
 6. Roda `uicache`.
 
-Depois é só tocar no ícone **ScummVM** no iPad: abre o launcher dedicado do
-**The Dig** (v0.2.0) com **Iniciar Jogo**, **Carregar / Gerenciar Saves...**,
-**Legendas** e **Opções gráficas**. O target `thedig` e os dados são criados/validados
-pelo próprio launcher; os arquivos do jogo devem estar em
-`/var/mobile/Library/ScummVM/Games/TheDig/DIG/` (o `Preferences` inicial já aponta para lá).
+Depois é só tocar no ícone do app (ex.: **The Dig**) no iPad: abre o launcher
+dedicado do perfil. O target/domínio, os dados e as opções são criados/validados pelo
+próprio launcher. Para outro jogo, use um `app_bundle`/`bundle_id` próprio no perfil.
 
 Caminhos no iPad (build não-sandboxed, `IPHONE_SANDBOXED` não definido):
-- App: `/var/mobile/Applications/ScummVM.app`, symlink `/Applications/ScummVM.app`
+- App (The Dig): `/var/mobile/Applications/ScummVM.app`, symlink `/Applications/ScummVM.app`
 - Config: `/var/mobile/Library/ScummVM/Preferences`
-- Saves: `/var/mobile/Library/ScummVM/Savegames`
+- Saves: `/var/mobile/Library/ScummVM/Savegames/<domain>.s##`
+- Dados do jogo: conforme `game_path` do perfil (The Dig:
+  `/var/mobile/Library/ScummVM/Games/TheDig/DIG/`)
 - Log: `/var/mobile/.scummvm.log`
 - Crash logs: `/var/mobile/Library/Logs/CrashReporter/ScummVM_*.ips`
 

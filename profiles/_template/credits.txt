@@ -1,0 +1,11 @@
+Jogo original: Editora / Estudio (ano)
+Criacao e desenvolvimento:
+Nomes dos autores
+
+Engine: ScummVM (scummvm.org)
+Software livre mantido por sua comunidade
+
+Launcher, tema e interface deste aplicativo:
+Projeto TheDig-iOS
+
+Obrigado por jogar!

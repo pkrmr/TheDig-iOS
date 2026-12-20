@@ -1,0 +1,13 @@
+Jogo original: LucasArts (1995)
+Design e roteiro:
+Sean Clark, Brian Moriarty e Orson Scott Card
+Trilha sonora: Michael Land
+
+Engine: ScummVM (scummvm.org)
+Software livre mantido por sua comunidade
+
+Launcher, tema e interface deste aplicativo:
+Projeto TheDig-iOS - dedicado ao The Dig no iPad
+Versão em português (Brasil) instalada neste dispositivo
+
+Obrigado por jogar!
