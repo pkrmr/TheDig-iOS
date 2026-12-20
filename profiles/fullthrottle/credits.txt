@@ -1,0 +1,12 @@
+Jogo original: LucasArts (1995)
+Criação e direção: Tim Schafer
+Direção de arte: David Snell
+Trilha sonora: Peter McConnell
+
+Engine: ScummVM (scummvm.org)
+Software livre mantido por sua comunidade
+
+Launcher, tema e interface deste aplicativo:
+Projeto TheDig-iOS - launcher dedicado para iPad
+
+Obrigado por jogar!

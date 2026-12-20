@@ -272,6 +272,22 @@ Observações:
 - O texto do menu do launcher é fixo em pt-BR; o menu em jogo do app dedicado usa
   os mesmos textos e o mesmo estilo, sem referências ao ScummVM.
 
+
+
+## Exemplo: Full Throttle no mesmo iPad
+
+O perfil de exemplo já está em `profiles/fullthrottle/` (`profile.ini`, `background.png` 1024x768 e `credits.txt`). Ele gera um app separado, com outro `bundle_id` (`org.scummvm.fullthrottle`) e outro `app_bundle` (`FullThrottle.app`), então The Dig e Full Throttle podem ficar instalados lado a lado no iPad. Os saves ficam em domínios diferentes (`thedig.s##` e `fullthrottle.s##`) no mesmo `Preferences`.
+
+1. Garanta que os arquivos do jogo estejam em `gamedata/FullThrottle/RESOURCE/` no computador: `FT.LA0`, `FT.LA1`, `MONSTER.SOU` e as subpastas `DATA/` e `VIDEO/`. O deploy envia o conteúdo dessa pasta diretamente para `/var/mobile/Library/ScummVM/Games/FullThrottle/RESOURCE/` no iPad.
+
+2. Compile e instale:
+
+```bash
+./tools/build-ios.sh profiles/fullthrottle
+./tools/ipad-deploy.sh all profiles/fullthrottle
+```
+
+O resultado é `out/FullThrottle.app`, com ícone próprio se `icon.png` existir, launcher e menu em jogo no mesmo estilo do The Dig, e o splash vindo de `splash` (ou do `background`). Para voltar a gerar o app do The Dig, rode `./tools/build-ios.sh` sem argumentos.
 ## Detalhes técnicos
 
 - **Fundo do launcher:** `profiles/<slug>/<background>` é copiado para os temas como
